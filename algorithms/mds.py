@@ -115,6 +115,10 @@ def enhanced_ejection_chain(solution: Solution, target_route_idx: int, max_depth
         relocated_all = True
         
         for cust_id in customers_to_relocate:
+            # CRITICAL FIX: Skip customers that were already moved in previous depth iteration
+            if cust_id not in target_route.customer_ids:
+                continue
+                
             best_route_idx = None
             best_position = None
             best_delta = float('inf')
@@ -306,14 +310,14 @@ def selective_mds(solution: Solution,
         
         priority_routes = smart_route_selection_for_elimination(solution)
         
-        # FIX: Try ALL routes (not just top 5) and increase customer threshold
+        # Try ALL routes (not just top 5) and increase customer threshold
         for r_idx in priority_routes:  # Try ALL routes
             if r_idx >= len(solution.routes):
                 break
             
             route = solution.routes[r_idx]
             
-            # FIX: Increased from 8 to 20 to handle larger routes
+            # Increased from 8 to 20 to handle larger routes
             if 0 < len(route.customer_ids) <= 20:
                 if enhanced_ejection_chain(solution, r_idx, max_depth=ejection_max_depth):
                     solution.update_cost()
@@ -322,8 +326,8 @@ def selective_mds(solution: Solution,
         
         restore_missing()
         
-        # FIX: Removed early termination - let it run full passes
-        # Early termination was stopping at 60% of passes
+        # Removed early termination - let it run full passes
+        # Early termination was stopping optimization too early
         if pass_count % 15 == 0:
             if len(solution.routes) == current_vehicles:
                 # Only break if NO improvement AND we've done enough passes
