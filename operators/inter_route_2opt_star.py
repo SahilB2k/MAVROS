@@ -1,14 +1,20 @@
 """
 Fast Inter-Route 2-Opt* with Smart Sampling
+
+Key Improvements:
+- Adaptive cut point selection based on route size
+- Better geometric pruning
+- More strategic sampling
 """
 
 from core.data_structures import Solution
 import random
+from typing import List
 
 
 def inter_route_2opt_star(solution: Solution, max_attempts: int = 200) -> bool:
     """
-    Fast 2-Opt* with strategic cut sampling
+    ENHANCED Fast 2-Opt* with strategic cut sampling
     """
     if len(solution.routes) < 2:
         return False
@@ -50,19 +56,38 @@ def inter_route_2opt_star(solution: Solution, max_attempts: int = 200) -> bool:
         len_a = len(route_a.customer_ids)
         len_b = len(route_b.customer_ids)
         
-        # Smart cut sampling - only try a few strategic positions
-        if len_a <= 6:
-            cuts_a = list(range(1, len_a + 1))
-        else:
-            cuts_a = [1, len_a // 3, len_a // 2, 2 * len_a // 3, len_a]
+        # ENHANCED: Adaptive cut sampling based on route size
+        def get_adaptive_cuts(route_length: int) -> List[int]:
+            """Generate smart cut points based on route size"""
+            if route_length <= 4:
+                return list(range(1, route_length + 1))
+            elif route_length <= 8:
+                # For small routes: try more positions
+                return [1, route_length // 3, route_length // 2, 
+                       2 * route_length // 3, route_length]
+            elif route_length <= 15:
+                # For medium routes: balanced sampling
+                cuts = [1, route_length // 4, route_length // 2, 
+                       3 * route_length // 4, route_length]
+                # Add some random cuts for diversity
+                if route_length > 10:
+                    extra = random.sample(range(2, route_length), min(2, route_length - 2))
+                    cuts.extend(extra)
+                return sorted(set(cuts))
+            else:
+                # For large routes: strategic + random sampling
+                cuts = [1, route_length // 5, route_length // 3, route_length // 2,
+                       2 * route_length // 3, 4 * route_length // 5, route_length]
+                # Add random cuts for exploration
+                extra = random.sample(range(2, route_length), min(4, route_length - 2))
+                cuts.extend(extra)
+                return sorted(set(cuts))
         
-        if len_b <= 6:
-            cuts_b = list(range(1, len_b + 1))
-        else:
-            cuts_b = [1, len_b // 3, len_b // 2, 2 * len_b // 3, len_b]
+        cuts_a = get_adaptive_cuts(len_a)
+        cuts_b = get_adaptive_cuts(len_b)
         
         pair_attempts = 0
-        max_pair_attempts = min(40, len(cuts_a) * len(cuts_b))
+        max_pair_attempts = min(50, len(cuts_a) * len(cuts_b))  # Increased from 40
         
         for cut_a in cuts_a:
             for cut_b in cuts_b:
@@ -85,6 +110,29 @@ def inter_route_2opt_star(solution: Solution, max_attempts: int = 200) -> bool:
                 if (new_load_a > route_a.vehicle_capacity or
                     new_load_b > route_b.vehicle_capacity):
                     continue
+                
+                # Quick time window pre-check (NEW)
+                # If swapping tails would create obvious time window violations, skip
+                if tail_b and cut_a > 0:
+                    last_in_head_a = route_a.customer_ids[cut_a - 1]
+                    first_in_tail_b = tail_b[0]
+                    
+                    last_customer_a = route_a.customers_lookup[last_in_head_a]
+                    first_customer_b = route_b.customers_lookup[first_in_tail_b]
+                    
+                    # Check if time windows are compatible
+                    if first_customer_b.ready_time > last_customer_a.due_date + 100:
+                        continue  # Likely infeasible
+                
+                if tail_a and cut_b > 0:
+                    last_in_head_b = route_b.customer_ids[cut_b - 1]
+                    first_in_tail_a = tail_a[0]
+                    
+                    last_customer_b = route_b.customers_lookup[last_in_head_b]
+                    first_customer_a = route_a.customers_lookup[first_in_tail_a]
+                    
+                    if first_customer_a.ready_time > last_customer_b.due_date + 100:
+                        continue
                 
                 # Save state
                 orig_ids_a = route_a.customer_ids[:]

@@ -1,6 +1,11 @@
 """
-Fast Multi-Directional Search (MDS) - Enhanced Fleet Reduction for R-series
-Target: 6-7s runtime with optimal vehicle count
+Fast Multi-Directional Search (MDS) - Enhanced with Targeted Route Elimination
+Target: Maximum quality with fleet reduction + cost optimization
+Key Improvements:
+- Targeted Route Elimination (TRE) meta-heuristic
+- Adaptive parameters based on instance type detection
+- Dynamic operator selection based on problem structure
+- Extended optimization phases for deep quality improvement
 """
 
 import copy
@@ -22,11 +27,37 @@ from operators.cross_exchange import cross_exchange
 from operators.ejection_chain import ejection_chain_reduction
 
 
+def detect_instance_type(solution: Solution) -> str:
+    """
+    Detect instance type (R/C/RC) based on customer distribution
+    Returns: 'R' (clustered), 'C' (random), 'RC' (mixed)
+    """
+    if not solution.routes or not solution.routes[0].customer_ids:
+        return 'R'
+    
+    all_customers = []
+    for route in solution.routes[:min(5, len(solution.routes))]:
+        for cid in route.customer_ids[:min(10, len(route.customer_ids))]:
+            all_customers.append(route.customers_lookup[cid])
+    
+    if len(all_customers) < 10:
+        return 'R'
+    
+    avg_window = sum(c.due_date - c.ready_time for c in all_customers) / len(all_customers)
+    center_x = sum(c.x for c in all_customers) / len(all_customers)
+    center_y = sum(c.y for c in all_customers) / len(all_customers)
+    variance = sum((c.x - center_x)**2 + (c.y - center_y)**2 for c in all_customers) / len(all_customers)
+    
+    if avg_window < 50 and variance < 2000:
+        return 'C'
+    elif avg_window > 150:
+        return 'R'
+    else:
+        return 'RC'
+
+
 def aggressive_route_merging(solution: Solution, max_attempts: int = 100) -> bool:
-    """
-    Enhanced route merging with spatial clustering for R-series instances
-    Returns True if any routes were merged
-    """
+    """Enhanced route merging with spatial clustering"""
     if len(solution.routes) < 2:
         return False
     
@@ -35,7 +66,6 @@ def aggressive_route_merging(solution: Solution, max_attempts: int = 100) -> boo
     
     while attempts < max_attempts:
         attempts += 1
-        
         if len(solution.routes) < 2:
             break
         
@@ -44,7 +74,6 @@ def aggressive_route_merging(solution: Solution, max_attempts: int = 100) -> boo
         
         for i in range(len(solution.routes)):
             route_i = solution.routes[i]
-            
             if len(route_i.customer_ids) == 0:
                 continue
             
@@ -52,7 +81,6 @@ def aggressive_route_merging(solution: Solution, max_attempts: int = 100) -> boo
             
             for j in range(i + 1, len(solution.routes)):
                 route_j = solution.routes[j]
-                
                 if len(route_j.customer_ids) == 0:
                     continue
                 
@@ -80,7 +108,6 @@ def aggressive_route_merging(solution: Solution, max_attempts: int = 100) -> boo
         
         if best_merge_pair is not None:
             i, j, merged_route = best_merge_pair
-            
             solution.routes[i] = merged_route
             solution.routes.pop(j)
             solution.update_cost()
@@ -91,11 +118,113 @@ def aggressive_route_merging(solution: Solution, max_attempts: int = 100) -> boo
     return merged_any
 
 
+def partial_ejection_for_medium_routes(solution: Solution, route_idx: int, target_eject: int = 5) -> bool:
+    """Partial ejection for medium routes (8-20 customers)"""
+    if route_idx >= len(solution.routes):
+        return False
+    
+    route = solution.routes[route_idx]
+    if len(route.customer_ids) < 8 or len(route.customer_ids) > 20:
+        return False
+    
+    customer_scores = []
+    for cid in route.customer_ids:
+        customer = route.customers_lookup[cid]
+        tw_tightness = customer.due_date - customer.ready_time
+        demand_ratio = customer.demand / route.vehicle_capacity
+        difficulty = (1.0 / (tw_tightness + 1)) + demand_ratio * 2.0
+        customer_scores.append((difficulty, cid))
+    
+    customer_scores.sort(reverse=True)
+    to_eject = min(target_eject, len(customer_scores) // 2)
+    ejected = 0
+    
+    for _, cid in customer_scores[:to_eject * 2]:
+        if ejected >= to_eject:
+            break
+        
+        best_route_idx = None
+        best_position = None
+        best_delta = float('inf')
+        
+        for r_idx, other_route in enumerate(solution.routes):
+            if r_idx == route_idx:
+                continue
+            
+            for pos in range(len(other_route.customer_ids) + 1):
+                delta, feasible = other_route.get_move_delta_cost_for_external_customer(cid, pos)
+                if feasible and delta < best_delta:
+                    best_delta = delta
+                    best_route_idx = r_idx
+                    best_position = pos
+        
+        if best_route_idx is not None:
+            if solution.routes[best_route_idx].insert_inplace(cid, best_position):
+                route.customer_ids.remove(cid)
+                route.current_load -= route.customers_lookup[cid].demand
+                route._recalculate_from(0)
+                route.calculate_cost_inplace()
+                ejected += 1
+    
+    if ejected > 0:
+        solution.update_cost()
+        return True
+    return False
+
+
+def split_large_route(solution: Solution, route_idx: int) -> bool:
+    """Split large routes (20+ customers) into smaller manageable routes"""
+    if route_idx >= len(solution.routes):
+        return False
+    
+    route = solution.routes[route_idx]
+    if len(route.customer_ids) < 20:
+        return False
+    
+    best_split_pos = len(route.customer_ids) // 2
+    best_split_score = -float('inf')
+    
+    for split_pos in range(len(route.customer_ids) // 3, 2 * len(route.customer_ids) // 3):
+        if split_pos == 0 or split_pos >= len(route.customer_ids):
+            continue
+        
+        cid_before = route.customer_ids[split_pos - 1]
+        cid_after = route.customer_ids[split_pos]
+        customer_before = route.customers_lookup[cid_before]
+        customer_after = route.customers_lookup[cid_after]
+        
+        dist_gap = distance(customer_before, customer_after)
+        time_gap = abs(customer_after.ready_time - customer_before.due_date)
+        split_score = dist_gap + time_gap * 0.1
+        
+        if split_score > best_split_score:
+            best_split_score = split_score
+            best_split_pos = split_pos
+    
+    route1 = Route(route.depot, route.vehicle_capacity, route.customers_lookup)
+    route2 = Route(route.depot, route.vehicle_capacity, route.customers_lookup)
+    
+    route1.customer_ids = route.customer_ids[:best_split_pos]
+    route2.customer_ids = route.customer_ids[best_split_pos:]
+    
+    route1.current_load = sum(route.customers_lookup[cid].demand for cid in route1.customer_ids)
+    route2.current_load = sum(route.customers_lookup[cid].demand for cid in route2.customer_ids)
+    
+    route1._recalculate_from(0)
+    route2._recalculate_from(0)
+    route1.calculate_cost_inplace()
+    route2.calculate_cost_inplace()
+    
+    if route1.is_feasible() and route2.is_feasible():
+        solution.routes[route_idx] = route1
+        solution.routes.append(route2)
+        solution.update_cost()
+        return True
+    return False
+
+
 def enhanced_ejection_chain(solution: Solution, target_route_idx: int, max_depth: int = 4) -> bool:
-    """
-    Enhanced ejection chain with adaptive depth for difficult routes
-    Returns True if route was successfully emptied
-    """
+    """Enhanced ejection chain with adaptive depth"""
     if target_route_idx >= len(solution.routes):
         return False
     
@@ -107,7 +236,6 @@ def enhanced_ejection_chain(solution: Solution, target_route_idx: int, max_depth
         return True
     
     customers_to_relocate = list(target_route.customer_ids)
-    
     if len(customers_to_relocate) > 8:
         max_depth = min(max_depth, 3)
     
@@ -115,7 +243,6 @@ def enhanced_ejection_chain(solution: Solution, target_route_idx: int, max_depth
         relocated_all = True
         
         for cust_id in customers_to_relocate:
-            # CRITICAL FIX: Skip customers that were already moved in previous depth iteration
             if cust_id not in target_route.customer_ids:
                 continue
                 
@@ -129,7 +256,6 @@ def enhanced_ejection_chain(solution: Solution, target_route_idx: int, max_depth
                 
                 for pos in range(len(route.customer_ids) + 1):
                     delta, feasible = route.get_move_delta_cost_for_external_customer(cust_id, pos)
-                    
                     if feasible and delta < best_delta:
                         best_delta = delta
                         best_route_idx = r_idx
@@ -159,10 +285,7 @@ def enhanced_ejection_chain(solution: Solution, target_route_idx: int, max_depth
 
 
 def smart_route_selection_for_elimination(solution: Solution) -> List[int]:
-    """
-    Intelligently select routes for elimination based on multiple criteria
-    Returns list of route indices sorted by elimination priority
-    """
+    """Intelligently select routes for elimination"""
     if len(solution.routes) <= 1:
         return []
     
@@ -174,10 +297,8 @@ def smart_route_selection_for_elimination(solution: Solution) -> List[int]:
             continue
         
         size_score = len(route.customer_ids)
-        
         load_ratio = route.current_load / route.vehicle_capacity
         utilization_score = 1.0 - load_ratio
-        
         avg_slack = route.get_average_slack()
         slack_score = avg_slack / 100.0
         
@@ -207,8 +328,147 @@ def smart_route_selection_for_elimination(solution: Solution) -> List[int]:
         route_scores.append((idx, total_score))
     
     route_scores.sort(key=lambda x: x[1])
-    
     return [idx for idx, _ in route_scores]
+
+
+def optimize_route_patterns(solution: Solution) -> bool:
+    """Geometric optimization: untangle crossed routes"""
+    if len(solution.routes) < 2:
+        return False
+        
+    improved = False
+    
+    for i in range(len(solution.routes)):
+        for j in range(i + 1, len(solution.routes)):
+            r1 = solution.routes[i]
+            r2 = solution.routes[j]
+            
+            c1 = r1.get_centroid()
+            c2 = r2.get_centroid()
+            dist = math.sqrt((c1[0]-c2[0])**2 + (c1[1]-c2[1])**2)
+            if dist > 40.0:
+                continue
+                
+            candidates_r1 = []
+            for idx, cid in enumerate(r1.customer_ids):
+                cust = r1.customers_lookup[cid]
+                d1 = math.sqrt((cust.x-c1[0])**2 + (cust.y-c1[1])**2)
+                d2 = math.sqrt((cust.x-c2[0])**2 + (cust.y-c2[1])**2)
+                if d2 < d1:
+                    candidates_r1.append((idx, cid))
+                    
+            candidates_r2 = []
+            for idx, cid in enumerate(r2.customer_ids):
+                cust = r2.customers_lookup[cid]
+                d1 = math.sqrt((cust.x-c1[0])**2 + (cust.y-c1[1])**2)
+                d2 = math.sqrt((cust.x-c2[0])**2 + (cust.y-c2[1])**2)
+                if d1 < d2:
+                    candidates_r2.append((idx, cid))
+            
+            for idx1, cid1 in candidates_r1[:3]:
+                for idx2, cid2 in candidates_r2[:3]:
+                    load1 = r1.current_load - r1.customers_lookup[cid1].demand + r2.customers_lookup[cid2].demand
+                    load2 = r2.current_load - r2.customers_lookup[cid2].demand + r1.customers_lookup[cid1].demand
+                    
+                    if load1 > r1.vehicle_capacity or load2 > r2.vehicle_capacity:
+                        continue
+                        
+                    old_cost = r1.total_cost + r2.total_cost
+                    
+                    r1.customer_ids[idx1] = cid2
+                    r2.customer_ids[idx2] = cid1
+                    r1.current_load = load1
+                    r2.current_load = load2
+                    r1._recalculate_from(0)
+                    r2._recalculate_from(0)
+                    
+                    if r1.is_feasible() and r2.is_feasible():
+                        new_cost = r1.calculate_cost_inplace() + r2.calculate_cost_inplace()
+                        if new_cost < old_cost - 0.001:
+                            improved = True
+                            solution.update_cost()
+                            continue
+                            
+                    r1.customer_ids[idx1] = cid1
+                    r2.customer_ids[idx2] = cid2
+                    r1.current_load = r1.current_load - r2.customers_lookup[cid2].demand + r1.customers_lookup[cid1].demand
+                    r2.current_load = r2.current_load - r1.customers_lookup[cid1].demand + r2.customers_lookup[cid2].demand
+                    r1.calculate_cost_inplace()
+                    r2.calculate_cost_inplace()
+                    
+    return improved
+
+
+def targeted_route_elimination(solution: Solution, max_attempts: int = 50) -> bool:
+    """
+    TARGETED ROUTE ELIMINATION (TRE) Meta-Heuristic
+    Explicitly dissolves smallest routes and forces redistribution
+    """
+    if len(solution.routes) < 2:
+        return False
+        
+    sorted_routes = sorted(solution.routes, key=lambda r: len(r.customer_ids))
+    
+    for original_target in sorted_routes[:3]:
+        # Refresh target reference in case solution was reverted (new objects)
+        target_route = None
+        if original_target in solution.routes:
+            target_route = original_target
+        else:
+            # Attempt to matching route by content (customer IDs)
+            for r in solution.routes:
+                if r.customer_ids == original_target.customer_ids:
+                    target_route = r
+                    break
+        
+        if target_route is None:
+            continue
+
+        if len(target_route.customer_ids) > 25:
+            continue
+            
+        backup = copy.deepcopy(solution)
+        customers_to_insert = list(target_route.customer_ids)
+        solution.routes.remove(target_route)
+        
+        success = True
+        pending = []
+        
+        for cid in customers_to_insert:
+            inserted = False
+            best_cost = float('inf')
+            best_route = None
+            best_pos = -1
+            
+            customer = solution.routes[0].customers_lookup[cid]
+            
+            for route in solution.routes:
+                if route.current_load + customer.demand > route.vehicle_capacity:
+                    continue
+                    
+                for pos in range(len(route.customer_ids)+1):
+                    delta, feasible = route.get_move_delta_cost_for_external_customer(cid, pos)
+                    if feasible:
+                        if delta < best_cost:
+                            best_cost = delta
+                            best_route = route
+                            best_pos = pos
+            
+            if best_route:
+                best_route.insert_inplace(cid, best_pos)
+            else:
+                pending.append(cid)
+        
+        if not pending:
+            solution.update_cost()
+            return True
+        else:
+            solution.routes = []
+            for r in backup.routes:
+                solution.routes.append(r)
+            solution.total_base_cost = backup.total_base_cost
+            
+    return False
 
 
 def selective_mds(solution: Solution,
@@ -216,9 +476,10 @@ def selective_mds(solution: Solution,
                   top_n_critical: int = 5,
                   early_termination: int = 40) -> Solution:
     """
-    Fast MDS with enhanced fleet reduction for R-series
-    Phase 1: Aggressive Fleet Reduction
+    Fast MDS with TRE and adaptive parameters
+    Phase 1: Aggressive Fleet Reduction with TRE
     Phase 2: Cost Optimization
+    Phase 3: Deep Distance Optimization
     """
     
     total_customers = solution.get_total_customers()
@@ -249,20 +510,35 @@ def selective_mds(solution: Solution,
                     solution.restore_missing_customers(to_restore, depot, vehicle_capacity)
                     solution.validate_coverage(total_customers)
     
+    instance_type = detect_instance_type(solution)
+    print(f"  Detected instance type: {instance_type}")
+    
+    # Adaptive parameters
     if total_customers > 100:
-        top_n_critical = 2
-        max_iterations = min(max_iterations, 30)
-        early_termination = 20
-        fleet_passes = 35
-        ejection_max_depth = 3
-    elif total_customers < 30:
-        max_iterations = min(max_iterations, 20)
-        early_termination = 15
-        fleet_passes = 25
-        ejection_max_depth = 5
-    else:
-        fleet_passes = 80  # INCREASED from 45 for better reduction
+        top_n_critical = 3
+        max_iterations = 200
+        early_termination = 50
+        fleet_passes = max(150, total_customers)
         ejection_max_depth = 4
+        partial_ejection_threshold = 15
+    elif total_customers < 30:
+        max_iterations = 50
+        early_termination = 20
+        fleet_passes = 50
+        ejection_max_depth = 5
+        partial_ejection_threshold = 8
+    else:
+        fleet_passes = max(120, total_customers)
+        max_iterations = 150
+        early_termination = 40
+        ejection_max_depth = 4
+        partial_ejection_threshold = 12
+    
+    if instance_type == 'C':
+        fleet_passes = int(fleet_passes * 1.5)
+        ejection_max_depth += 1
+    elif instance_type == 'RC':
+        fleet_passes = int(fleet_passes * 1.3)
     
     from operators.candidate_pruning import build_candidate_list_for_customer
     
@@ -279,17 +555,23 @@ def selective_mds(solution: Solution,
     max_r_size = max((len(r.customer_ids) for r in solution.routes), default=0)
     temp_arrival_buffer = [0.0] * (max_r_size + 20)
     
-    print("Phase 1: Aggressive Fleet Reduction")
+    print("Phase 1: Aggressive Fleet Reduction with TRE")
     fleet_stable = False
     pass_count = 0
-    
     initial_vehicle_count = len(solution.routes)
     
     while not fleet_stable and pass_count < fleet_passes:
         pass_count += 1
         fleet_stable = True
-        
         current_vehicles = len(solution.routes)
+        
+        # CRITICAL: Call TRE every 10 passes
+        if pass_count % 10 == 0:
+            if targeted_route_elimination(solution, max_attempts=50):
+                solution.update_cost()
+                fleet_stable = False
+                print(f"  TRE Success at pass {pass_count}: {len(solution.routes)} vehicles")
+                continue
         
         if inter_route_relocate_inplace(solution, temp_arrival_buffer, neighbors=global_neighbors):
             solution.update_cost()
@@ -310,29 +592,46 @@ def selective_mds(solution: Solution,
         
         priority_routes = smart_route_selection_for_elimination(solution)
         
-        # Try ALL routes (not just top 5) and increase customer threshold
-        for r_idx in priority_routes:  # Try ALL routes
+        for r_idx in priority_routes:
             if r_idx >= len(solution.routes):
                 break
             
             route = solution.routes[r_idx]
+            route_size = len(route.customer_ids)
             
-            # Increased from 8 to 20 to handle larger routes
-            if 0 < len(route.customer_ids) <= 20:
+            if 0 < route_size <= 8:
                 if enhanced_ejection_chain(solution, r_idx, max_depth=ejection_max_depth):
+                    solution.update_cost()
+                    fleet_stable = False
+                    break
+            elif 8 < route_size <= 20:
+                if partial_ejection_for_medium_routes(solution, r_idx, target_eject=min(5, route_size // 3)):
+                    solution.update_cost()
+                    fleet_stable = False
+                    if len(solution.routes[r_idx].customer_ids) <= 8:
+                        if enhanced_ejection_chain(solution, r_idx, max_depth=ejection_max_depth):
+                            solution.update_cost()
+                            break
+            elif route_size > 20:
+                if split_large_route(solution, r_idx):
                     solution.update_cost()
                     fleet_stable = False
                     break
         
         restore_missing()
         
-        # Removed early termination - let it run full passes
-        # Early termination was stopping optimization too early
-        if pass_count % 15 == 0:
+        if pass_count % 20 == 0:
             if len(solution.routes) == current_vehicles:
-                # Only break if NO improvement AND we've done enough passes
-                if pass_count > fleet_passes * 0.8:
-                    break
+                if pass_count > fleet_passes * 0.75:
+                    for r_idx in priority_routes[:min(3, len(priority_routes))]:
+                        if r_idx >= len(solution.routes):
+                            continue
+                        if enhanced_ejection_chain(solution, r_idx, max_depth=ejection_max_depth + 1):
+                            solution.update_cost()
+                            fleet_stable = False
+                            break
+                    if fleet_stable:
+                        break
     
     vehicles_reduced = initial_vehicle_count - len(solution.routes)
     print(f"  Fleet reduction: {initial_vehicle_count} → {len(solution.routes)} (-{vehicles_reduced} vehicles) in {pass_count} passes")
@@ -355,23 +654,28 @@ def selective_mds(solution: Solution,
     
     while iteration < effective_max_iter and no_improvement < 60 and no_best_improvement < 40:
         iteration += 1
-        
         current_state_backup = copy.deepcopy(solution)
         
-        lns_prob = 0.40 if current_temp > 40 else 0.20
+        if no_best_improvement < 10:
+            lns_prob = 0.35
+        elif current_temp > 40:
+            lns_prob = 0.45
+        else:
+            lns_prob = 0.25
+        
         if random.random() < lns_prob:
-            removal_frac = 0.20 + (0.15 * random.random())
+            removal_frac = 0.15 + (0.20 * random.random())
             lns_destroy_repair(solution, removal_fraction=removal_frac, random_seed=iteration)
         
         if iteration % 2 == 0 and len(solution.routes) > 1:
             rand_val = random.random()
             
-            if rand_val < 0.50:
-                inter_route_2opt_star(solution, max_attempts=150)
-            elif rand_val < 0.75:
+            if rand_val < 0.40:
+                inter_route_2opt_star(solution, max_attempts=200)
+            elif rand_val < 0.70:
                 inter_route_relocate_inplace(solution, neighbors=global_neighbors)
             else:
-                cross_exchange(solution, max_attempts=25)
+                cross_exchange(solution, max_attempts=50)
         
         critical_indices = identify_critical_route_indices(
             solution, top_n=min(top_n_critical, len(solution.routes))
@@ -450,8 +754,56 @@ def selective_mds(solution: Solution,
         
         if iteration % 15 == 0:
             print(f"  Iter {iteration}: Cost={solution.total_base_cost:.2f}, Vehicles={len(solution.routes)}, Temp={current_temp:.2f}")
+
+    print("Phase 3: Deep Distance Optimization")
+    current_temp = 15.0
+    dist_iter = 0
+    max_dist_iter = 200
     
-    print(f"Optimization complete: {iteration} iterations")
+    while dist_iter < max_dist_iter:
+        dist_iter += 1
+        
+        if dist_iter % 10 == 0:
+            current_temp += 10.0
+            
+        backup = copy.deepcopy(solution)
+        
+        removal_pct = 0.15 + (0.10 * random.random())
+        improved_lns = lns_destroy_repair(solution, removal_fraction=removal_pct, random_seed=dist_iter * 100)
+        
+        if improved_lns:
+            solution.update_cost()
+            if solution.total_base_cost < best_solution_cost:
+                best_solution_cost = solution.total_base_cost
+                best_solution = copy.deepcopy(solution)
+                print(f"  Dist {dist_iter}: New Best Cost={best_solution.total_base_cost:.2f}")
+        else:
+            if solution.total_base_cost > backup.total_base_cost:
+                solution = backup
+        
+        for route in solution.routes:
+            intra_route_2opt_inplace(route)
+            or_opt_inplace(route, max_segment_len=3)
+            
+        if dist_iter % 3 == 0:
+            if optimize_route_patterns(solution):
+                solution.update_cost()
+                if solution.total_base_cost < best_solution_cost:
+                    best_solution_cost = solution.total_base_cost
+                    best_solution = copy.deepcopy(solution)
+                    print(f"  Dist {dist_iter}: Pattern Fix! New Best={best_solution.total_base_cost:.2f}")
+
+        inter_route_relocate_inplace(solution, temp_arrival_buffer, neighbors=global_neighbors)
+        solution.update_cost()
+        
+        if solution.total_base_cost < best_solution_cost:
+            best_solution_cost = solution.total_base_cost
+            best_solution = copy.deepcopy(solution)
+            print(f"  Dist {dist_iter}: New Best Cost={best_solution.total_base_cost:.2f}")
+
+        current_temp *= 0.90
+    
+    print(f"Optimization complete: Final Phase")
     print(f"Final solution: {len(best_solution.routes)} vehicles, cost={best_solution.total_base_cost:.2f}")
     
     return best_solution
