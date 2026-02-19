@@ -12,6 +12,7 @@ import time
 import traceback
 from core.solomon_loader import load_solomon_instance
 from algorithms.hybrid_solver import solve_vrptw
+from baselines.ortools_solver import solve_with_ortools
 
 app = Flask(__name__, static_folder='frontend/dist', static_url_path='/')
 CORS(app)  # Enable CORS for deployment
@@ -49,13 +50,14 @@ BASELINE_REGISTRY = {
 @app.route('/api/solve', methods=['POST'])
 def solve():
     """
-    Solve a VRPTW instance
+    Solve a VRPTW instance with both MAVROS and OR-Tools for comparison
     """
     try:
         data = request.json
         instance_file = data.get('instance_file', 'data/c102.txt')
         instance_name = os.path.basename(instance_file)
         max_customers = data.get('max_customers')
+        run_comparison = data.get('run_comparison', True)  # Can disable OR-Tools for speed
         
         # Load instance
         if max_customers:
@@ -64,12 +66,12 @@ def solve():
         else:
             depot, customers, vehicle_capacity, _ = load_solomon_instance(instance_file)
         
-        # Solve
+        # ===== SOLVE WITH MAVROS =====
         start_time = time.time()
         solution = solve_vrptw(depot, customers, vehicle_capacity)
         solve_time = time.time() - start_time
         
-        # Format response
+        # Format MAVROS response
         routes_data = []
         for i, route in enumerate(solution.routes):
             route_customers = []
@@ -95,8 +97,61 @@ def solve():
                 'num_customers': len(route.customer_ids)
             })
         
-        # Get baseline for this specific instance
-        baseline = BASELINE_REGISTRY.get(instance_name, BASELINE_REGISTRY['default'])
+        # ===== SOLVE WITH OR-TOOLS FOR REAL COMPARISON =====
+        ortools_routes = None
+        if run_comparison:
+            try:
+                print(f"\n{'='*60}")
+                print(f"Running OR-Tools comparison for {instance_name}...")
+                print(f"Max customers: {max_customers}")
+                ortools_result = solve_with_ortools(instance_file, max_customers)
+                print(f"OR-Tools result keys: {ortools_result.keys()}")
+                
+                # Format OR-Tools routes data
+                if 'routes' in ortools_result and ortools_result['routes']:
+                    ortools_routes = []
+                    for route in ortools_result['routes']:
+                        route_customers_data = []
+                        print(f"Processing route {route['route_id']}: {len(route['customer_indices'])} customers")
+                        for cust_idx in route['customer_indices']:
+                            if cust_idx < len(customers):
+                                customer = customers[cust_idx]
+                                route_customers_data.append({
+                                    'id': customer.id, 
+                                    'x': customer.x, 
+                                    'y': customer.y,
+                                    'demand': customer.demand
+                                })
+                            else:
+                                print(f"WARNING: Invalid customer index {cust_idx}, max is {len(customers)-1}")
+                        
+                        ortools_routes.append({
+                            'route_id': route['route_id'],
+                            'customers': route_customers_data,
+                            'cost': round(route['cost'], 2),
+                            'num_customers': route['num_customers']
+                        })
+                    print(f"Formatted {len(ortools_routes)} OR-Tools routes")
+                
+                baseline = {
+                    'total_cost': float(ortools_result['cost']),
+                    'num_vehicles': int(ortools_result['num_vehicles']),
+                    'solve_time': round(float(ortools_result['time']), 2),
+                    'routes': ortools_routes
+                }
+                print(f"OR-Tools SUCCESS: Cost={baseline['total_cost']}, Vehicles={baseline['num_vehicles']}, Time={baseline['solve_time']}s, Routes={len(ortools_routes) if ortools_routes else 0}")
+                print(f"{'='*60}\n")
+            except Exception as e:
+                print(f"\n{'='*60}")
+                print(f"OR-Tools FAILED: {e}")
+                import traceback as tb
+                tb.print_exc()
+                print(f"{'='*60}\n")
+                # Fallback to static baseline if OR-Tools fails
+                baseline = BASELINE_REGISTRY.get(instance_name, BASELINE_REGISTRY['default'])
+        else:
+            # Use static baseline if comparison disabled
+            baseline = BASELINE_REGISTRY.get(instance_name, BASELINE_REGISTRY['default'])
         
         return jsonify({
             'success': True,

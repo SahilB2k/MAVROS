@@ -47,6 +47,8 @@ const ComparisonView = ({ results }) => {
     }
 
     const baseline = results.ortools_baseline
+    const isRealComparison = baseline?.routes !== undefined  // Check if real OR-Tools data
+    
     const custom = {
         cost: results.total_cost,
         vehicles: results.num_vehicles,
@@ -57,6 +59,14 @@ const ComparisonView = ({ results }) => {
     const costGap = ((custom.cost - baseline.total_cost) / baseline.total_cost * 100).toFixed(1)
     const fleetSaving = baseline.num_vehicles - custom.vehicles
     const speedGain = (baseline.solve_time / custom.time).toFixed(1)
+
+    // Debug log
+    console.log('Comparison Data:', { 
+        baseline, 
+        isRealComparison, 
+        mavros: custom,
+        ortoolsRoutes: baseline?.routes?.length || 0
+    })
 
     // Chart 1: Cost Comparison (Adaptive Scale)
     const minVal = Math.min(custom.cost, baseline.total_cost)
@@ -155,9 +165,18 @@ const ComparisonView = ({ results }) => {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                 <div className="glass-card p-8">
-                    <h2 className="font-outfit text-lg font-bold mb-6 flex items-center gap-2">
-                        💳 Competitive Cost Detail ({results.instance_name})
-                    </h2>
+                    <div className="flex items-center justify-between mb-6">
+                        <h2 className="font-outfit text-lg font-bold flex items-center gap-2">
+                            💳 Competitive Cost Detail ({results.instance_name})
+                        </h2>
+                        <span className={`text-[9px] font-bold px-2 py-1 rounded uppercase ${
+                            isRealComparison 
+                                ? 'bg-success/20 text-success border border-success/30' 
+                                : 'bg-warning/20 text-warning border border-warning/30'
+                        }`}>
+                            {isRealComparison ? 'LIVE COMPARISON' : 'STATIC BASELINE'}
+                        </span>
+                    </div>
                     <Bar data={costBarData} options={{
                         ...commonOptions,
                         scales: {

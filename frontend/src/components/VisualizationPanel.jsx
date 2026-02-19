@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react'
-import { Maximize2, Download, RotateCcw } from 'lucide-react'
+import { Maximize2, Download, RotateCcw, GitCompare, SplitSquareHorizontal } from 'lucide-react'
 
 const ROUTE_COLORS = [
     "#6366F1", "#06B6D4", "#F97316", "#10B981", "#8B5CF6",
@@ -8,21 +8,45 @@ const ROUTE_COLORS = [
 ]
 
 const VisualizationPanel = ({ results, loading, activeRoute, setActiveRoute }) => {
-    const canvasRef = useRef(null)
+    const mavrosCanvasRef = useRef(null)
+    const ortoolsCanvasRef = useRef(null)
     const [tooltip, setTooltip] = useState({ visible: false, x: 0, y: 0, content: null })
+    const [viewMode, setViewMode] = useState('single') // 'single', 'split'
 
     useEffect(() => {
         if (!results) return
-        draw(results)
+        
+        // Debug logging
+        console.log('VisualizationPanel - Results:', {
+            hasResults: !!results,
+            hasOrtoolsBaseline: !!results.ortools_baseline,
+            hasOrtoolsRoutes: !!results.ortools_baseline?.routes,
+            ortoolsRoutesCount: results.ortools_baseline?.routes?.length || 0,
+            viewMode
+        })
+        
+        // Draw MAVROS routes
+        draw(mavrosCanvasRef.current, results, 'MAVROS')
+        
+        // Draw OR-Tools routes if available and in split mode
+        if (viewMode === 'split' && results.ortools_baseline?.routes) {
+            const ortoolsData = { ...results, routes: results.ortools_baseline.routes }
+            draw(ortoolsCanvasRef.current, ortoolsData, 'OR-Tools')
+        }
 
-        const handleResize = () => draw(results)
+        const handleResize = () => {
+            draw(mavrosCanvasRef.current, results, 'MAVROS')
+            if (viewMode === 'split' && results.ortools_baseline?.routes) {
+                const ortoolsData = { ...results, routes: results.ortools_baseline.routes }
+                draw(ortoolsCanvasRef.current, ortoolsData, 'OR-Tools')
+            }
+        }
         window.addEventListener('resize', handleResize)
         return () => window.removeEventListener('resize', handleResize)
-    }, [results, activeRoute])
+    }, [results, activeRoute, viewMode])
 
-    const draw = (data) => {
-        const canvas = canvasRef.current
-        if (!canvas) return
+    const draw = (canvas, data, label) => {
+        if (!canvas || !data) return
         const ctx = canvas.getContext('2d')
 
         // Handle high DPI
@@ -129,7 +153,7 @@ const VisualizationPanel = ({ results, loading, activeRoute, setActiveRoute }) =
 
     const handleMouseMove = (e) => {
         if (!results) return
-        const rect = canvasRef.current.getBoundingClientRect()
+        const rect = e.currentTarget.getBoundingClientRect()
         const x = e.clientX - rect.left
         const y = e.clientY - rect.top
 
@@ -165,8 +189,8 @@ const VisualizationPanel = ({ results, loading, activeRoute, setActiveRoute }) =
         if (closestCustomer) {
             setTooltip({
                 visible: true,
-                x: e.clientX,
-                y: e.clientY,
+                x: e.pageX,
+                y: e.pageY,
                 content: (
                     <div className="bg-dark-card border border-border p-3 rounded-xl shadow-2xl backdrop-blur-md">
                         <div className="text-xs font-bold text-primary-light uppercase tracking-widest mb-1">Stall {closestCustomer.id}</div>
@@ -184,48 +208,107 @@ const VisualizationPanel = ({ results, loading, activeRoute, setActiveRoute }) =
         <div className="flex flex-col gap-6">
             <div className="glass-card p-6 min-h-[720px] relative flex flex-col">
                 <div className="flex justify-between items-center border-b border-border pb-4 mb-4">
-                    <h2 className="font-outfit text-xl font-bold">Route Visualization</h2>
+                    <h2 className="font-outfit text-xl font-bold">
+                        Route Visualization {viewMode === 'split' && '- Side by Side Comparison'}
+                    </h2>
                     <div className="flex gap-2">
+                        {results?.ortools_baseline?.routes ? (
+                            <button 
+                                onClick={() => setViewMode(viewMode === 'split' ? 'single' : 'split')}
+                                className={`px-3 py-2 border rounded-lg transition-all flex items-center gap-2 text-sm font-bold ${
+                                    viewMode === 'split'
+                                        ? 'bg-secondary/20 border-secondary text-secondary-light' 
+                                        : 'bg-primary/20 border-primary text-primary-light'
+                                }`}
+                            >
+                                <SplitSquareHorizontal size={16} />
+                                {viewMode === 'split' ? 'Single View' : 'Split View'}
+                            </button>
+                        ) : results && (
+                            <div className="px-3 py-2 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning flex items-center gap-2">
+                                ⚠️ No OR-Tools data - Enable comparison & solve
+                            </div>
+                        )}
                         <button className="p-2 bg-dark-bg/60 border border-border rounded-lg hover:text-primary-light transition-colors"><RotateCcw size={16} /></button>
                         <button className="p-2 bg-dark-bg/60 border border-border rounded-lg hover:text-primary-light transition-colors"><Download size={16} /></button>
                     </div>
                 </div>
 
-                <div className="relative flex-1 bg-dark-bg/40 rounded-2xl border border-border overflow-hidden">
-                    {loading && (
-                        <div className="absolute inset-0 bg-dark-bg/90 z-20 flex flex-col items-center justify-center gap-6">
-                            <div className="relative w-24 h-24">
-                                <div className="absolute inset-0 border-4 border-primary/20 rounded-full"></div>
-                                <div className="absolute inset-0 border-4 border-t-primary rounded-full animate-spin"></div>
-                                <div className="absolute inset-4 border-4 border-t-secondary rounded-full animate-spin-slow"></div>
+                {/* Single or Split View Container */}
+                <div className={`relative flex-1 ${viewMode === 'split' ? 'grid grid-cols-2 gap-4' : ''}`}>
+                    {/* MAVROS Visualization */}
+                    <div className="relative bg-dark-bg/40 rounded-2xl border border-border overflow-hidden h-full">
+                        {loading && (
+                            <div className="absolute inset-0 bg-dark-bg/90 z-20 flex flex-col items-center justify-center gap-6">
+                                <div className="relative w-24 h-24">
+                                    <div className="absolute inset-0 border-4 border-primary/20 rounded-full"></div>
+                                    <div className="absolute inset-0 border-4 border-t-primary rounded-full animate-spin"></div>
+                                    <div className="absolute inset-4 border-4 border-t-secondary rounded-full animate-spin-slow"></div>
+                                </div>
+                                <div className="flex flex-col items-center">
+                                    <span className="font-outfit font-bold text-lg animate-pulse tracking-wider">Optimizing Route</span>
+                                    <span className="text-[10px] text-text-muted font-bold uppercase tracking-widest mt-1">Applying MDS Heuristics...</span>
+                                </div>
                             </div>
-                            <div className="flex flex-col items-center">
-                                <span className="font-outfit font-bold text-lg animate-pulse tracking-wider">Optimizing Route</span>
-                                <span className="text-[10px] text-text-muted font-bold uppercase tracking-widest mt-1">Applying MDS Heuristics...</span>
+                        )}
+
+                        {viewMode === 'split' && (
+                            <div className="absolute top-4 left-4 bg-primary/20 border border-primary/50 rounded-lg px-3 py-1 z-10">
+                                <span className="text-xs font-bold text-primary-light uppercase">MAVROS</span>
                             </div>
-                        </div>
-                    )}
+                        )}
 
-                    <canvas
-                        ref={canvasRef}
-                        className="w-full h-full cursor-crosshair"
-                        onMouseMove={handleMouseMove}
-                        onMouseLeave={() => setTooltip({ ...tooltip, visible: false })}
-                    />
+                        <canvas
+                            ref={mavrosCanvasRef}
+                            className="w-full h-full cursor-crosshair"
+                            onMouseMove={handleMouseMove}
+                            onMouseLeave={() => setTooltip({ ...tooltip, visible: false })}
+                        />
 
-                    {!loading && results && (
-                        <div className="absolute bottom-4 left-4 bg-dark-card/60 backdrop-blur-md border border-border rounded-xl p-3 flex flex-wrap gap-4 z-10 animate-in fade-in slide-in-from-bottom-2">
-                            {results.routes.map((r, i) => (
-                                <button
-                                    key={i}
-                                    onMouseEnter={() => activeRoute === null && setActiveRoute(i)}
-                                    onMouseLeave={() => activeRoute === i && setActiveRoute(null)}
-                                    className="flex items-center gap-2"
-                                >
-                                    <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: ROUTE_COLORS[i % ROUTE_COLORS.length] }}></div>
-                                    <span className="text-[10px] font-bold text-text-secondary">R{r.route_id}</span>
-                                </button>
-                            ))}
+                        {!loading && results && (
+                            <div className="absolute bottom-4 left-4 bg-dark-card/60 backdrop-blur-md border border-border rounded-xl p-3 flex flex-wrap gap-4 z-10 animate-in fade-in slide-in-from-bottom-2">
+                                {results.routes.map((r, i) => (
+                                    <button
+                                        key={i}
+                                        onMouseEnter={() => activeRoute === null && setActiveRoute(i)}
+                                        onMouseLeave={() => activeRoute === i && setActiveRoute(null)}
+                                        className="flex items-center gap-2"
+                                    >
+                                        <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: ROUTE_COLORS[i % ROUTE_COLORS.length] }}></div>
+                                        <span className="text-[10px] font-bold text-text-secondary">R{r.route_id}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* OR-Tools Visualization (only in split mode) */}
+                    {viewMode === 'split' && results?.ortools_baseline?.routes && (
+                        <div className="relative bg-dark-bg/40 rounded-2xl border border-border overflow-hidden h-full">
+                            <div className="absolute top-4 left-4 bg-secondary/20 border border-secondary/50 rounded-lg px-3 py-1 z-10">
+                                <span className="text-xs font-bold text-secondary-light uppercase">OR-Tools</span>
+                            </div>
+
+                            <canvas
+                                ref={ortoolsCanvasRef}
+                                className="w-full h-full cursor-crosshair"
+                                onMouseMove={handleMouseMove}
+                                onMouseLeave={() => setTooltip({ ...tooltip, visible: false })}
+                            />
+
+                            {!loading && (
+                                <div className="absolute bottom-4 left-4 bg-dark-card/60 backdrop-blur-md border border-border rounded-xl p-3 flex flex-wrap gap-4 z-10 animate-in fade-in slide-in-from-bottom-2">
+                                    {results.ortools_baseline.routes.map((r, i) => (
+                                        <button
+                                            key={i}
+                                            className="flex items-center gap-2"
+                                        >
+                                            <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: ROUTE_COLORS[i % ROUTE_COLORS.length] }}></div>
+                                            <span className="text-[10px] font-bold text-text-secondary">R{r.route_id}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

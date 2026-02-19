@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phase 1 MIH Flowchart - MAVROS</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            padding: 40px;
+        }
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+        }
+        .subtitle {
+            text-align: center;
+            color: #7f8c8d;
+            margin-bottom: 40px;
+            font-size: 1.1em;
+        }
+        .chart-container {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 30px;
+            margin-bottom: 30px;
+            border: 2px solid #e9ecef;
+        }
+        .chart-title {
+            font-size: 1.3em;
+            font-weight: 600;
+            color: #495057;
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 3px solid #667eea;
+        }
+        .instructions {
+            background: #e3f2fd;
+            padding: 20px;
+            border-radius: 8px;
+            border-left: 5px solid #2196f3;
+            margin-top: 30px;
+        }
+        .instructions h3 {
+            margin-top: 0;
+            color: #1976d2;
+        }
+        .instructions ol {
+            margin: 10px 0;
+            padding-left: 20px;
+        }
+        .instructions li {
+            margin: 8px 0;
+            line-height: 1.6;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+            transition: all 0.3s;
+        }
+        button:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+        .mermaid {
+            display: flex;
+            justify-content: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📊 Phase 1: MIH Construction Algorithm</h1>
+        <p class="subtitle">Multiple Insertion Heuristic - MAVROS VRPTW Solver</p>
+
+        <div class="chart-container">
+            <div class="chart-title">🎯 Version 1: Compact Flowchart</div>
+            <div class="mermaid">
+flowchart TD
+    Start([Phase 1: MIH Construction]) --> Input[Data Loading<br/>Solomon Instance]
+    
+    Input --> Init[Initialize<br/>unassigned = all customers<br/>solution = empty]
+    
+    Init --> Sort[Sort by ready_time<br/>urgency-based ordering]
+    
+    Sort --> Loop{unassigned ≠ ∅?}
+    
+    Loop -->|Yes| Seed[Create New Route<br/>seed = earliest ready_time]
+    Loop -->|No| Output
+    
+    Seed --> Sample[Sample 50% candidates<br/>min = 5 customers]
+    
+    Sample --> Eval[Evaluate Insertions<br/>∀ positions in route]
+    
+    Eval --> Feasibility{Feasible?<br/>capacity + TW}
+    
+    Feasibility -->|No| NextCand{more<br/>candidates?}
+    Feasibility -->|Yes| Best[Select min cost<br/>insertion]
+    
+    Best --> Insert[Insert customer<br/>update route]
+    
+    Insert --> CanGrow{can grow<br/>route?}
+    
+    CanGrow -->|Yes| Sample
+    CanGrow -->|No| AddRoute[Add route<br/>to solution]
+    
+    NextCand -->|Yes| Eval
+    NextCand -->|No| AddRoute
+    
+    AddRoute --> Loop
+    
+    Output[Output: Initial Solution<br/>10-15 routes, 70-85% quality<br/>100% feasible]
+    
+    Output --> End([Proceed to Phase 2])
+    
+    style Start fill:#4CAF50,stroke:#2E7D32,stroke-width:3px,color:#fff
+    style End fill:#FF5722,stroke:#D84315,stroke-width:3px,color:#fff
+    style Seed fill:#FFC107,stroke:#F57F17,stroke-width:2px
+    style Sample fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff
+    style Insert fill:#8BC34A,stroke:#558B2F,stroke-width:2px
+    style Output fill:#9C27B0,stroke:#6A1B9A,stroke-width:2px,color:#fff
+    style Feasibility fill:#FF9800,stroke:#E65100,stroke-width:2px
+    style Loop fill:#00BCD4,stroke:#006064,stroke-width:2px
+            </div>
+        </div>
+
+        <div class="chart-container">
+            <div class="chart-title">📚 Version 2: Academic/Publication Style</div>
+            <div class="mermaid">
+graph TB
+    subgraph Input ["📥 INPUT PHASE"]
+        A[Load Solomon Instance] --> B[Parse Customers & Constraints]
+        B --> C[Sort by ready_time]
+    end
+    
+    subgraph Construction ["🔨 CONSTRUCTION PHASE"]
+        D{Unassigned<br/>Customers?} -->|Yes| E[Seed New Route<br/>earliest ready_time]
+        E --> F[Sample 50% Candidates]
+        F --> G[Evaluate Insertion Costs<br/>all positions]
+        G --> H{Capacity &<br/>Time Windows<br/>OK?}
+        H -->|Yes| I[Insert Best Customer]
+        H -->|No| J{More<br/>Samples?}
+        I --> K{Route<br/>Full?}
+        K -->|No| F
+        K -->|Yes| L[Finalize Route]
+        J -->|Yes| G
+        J -->|No| L
+        L --> D
+    end
+    
+    subgraph Output ["📤 OUTPUT PHASE"]
+        M[Initial Solution<br/>10-15 routes<br/>70-85% quality]
+    end
+    
+    C --> D
+    D -->|No| M
+    M --> N([Phase 2:<br/>Consolidation])
+    
+    style Input fill:#E3F2FD,stroke:#1976D2,stroke-width:2px
+    style Construction fill:#FFF3E0,stroke:#F57C00,stroke-width:2px
+    style Output fill:#F3E5F5,stroke:#7B1FA2,stroke-width:2px
+    style A fill:#90CAF9,stroke:#1565C0
+    style E fill:#FFE082,stroke:#F57F17
+    style I fill:#A5D6A7,stroke:#388E3C
+    style M fill:#CE93D8,stroke:#6A1B9A
+    style N fill:#EF5350,stroke:#C62828,color:#fff
+            </div>
+        </div>
+
+        <div class="instructions">
+            <h3>📥 How to Export for Research Papers/Presentations:</h3>
+            <ol>
+                <li><strong>Screenshot Method:</strong> Use Windows Snipping Tool (Win + Shift + S) to capture the diagram</li>
+                <li><strong>High Quality PNG:</strong> Right-click on diagram → "Save image as..." → Save as PNG</li>
+                <li><strong>For PowerPoint:</strong> Copy the screenshot and paste directly into your slides</li>
+                <li><strong>For LaTeX/Word:</strong> Save as PNG and insert as figure with caption</li>
+                <li><strong>Online Editor:</strong> Copy the mermaid code below and use <a href="https://mermaid.live" target="_blank">mermaid.live</a> to export as SVG/PNG</li>
+            </ol>
+            <p><strong>Recommended for Papers:</strong> Version 2 (Academic Style) - cleaner layout with grouped phases</p>
+            <p><strong>Recommended for Presentations:</strong> Version 1 (Compact) - easier to read from distance</p>
+        </div>
+    </div>
+
+    <script>
+        mermaid.initialize({ 
+            startOnLoad: true,
+            theme: 'default',
+            flowchart: {
+                useMaxWidth: true,
+                htmlLabels: true,
+                curve: 'basis'
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+flowchart TD
+    Start([Phase 1: MIH Construction]) --> Input[Data Loading<br/>Solomon Instance]
+    
+    Input --> Init[Initialize<br/>unassigned = all customers<br/>solution = empty]
+    
+    Init --> Sort[Sort by ready_time<br/>urgency-based ordering]
+    
+    Sort --> Loop{unassigned ≠ ∅?}
+    
+    Loop -->|Yes| Seed[Create New Route<br/>seed = earliest ready_time]
+    Loop -->|No| Output
+    
+    Seed --> Sample[Sample 50% candidates<br/>min = 5 customers]
+    
+    Sample --> Eval[Evaluate Insertions<br/>∀ positions in route]
+    
+    Eval --> Feasibility{Feasible?<br/>capacity + TW}
+    
+    Feasibility -->|No| NextCand{more<br/>candidates?}
+    Feasibility -->|Yes| Best[Select min cost<br/>insertion]
+    
+    Best --> Insert[Insert customer<br/>update route]
+    
+    Insert --> CanGrow{can grow<br/>route?}
+    
+    CanGrow -->|Yes| Sample
+    CanGrow -->|No| AddRoute[Add route<br/>to solution]
+    
+    NextCand -->|Yes| Eval
+    NextCand -->|No| AddRoute
+    
+    AddRoute --> Loop
+    
+    Output[Output: Initial Solution<br/>10-15 routes, 70-85% quality<br/>100% feasible]
+    
+    Output --> End([Proceed to Phase 2])
+    
+    style Start fill:#4CAF50,stroke:#2E7D32,stroke-width:3px,color:#fff
+    style End fill:#FF5722,stroke:#D84315,stroke-width:3px,color:#fff
+    style Seed fill:#FFC107,stroke:#F57F17,stroke-width:2px
+    style Sample fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff
+    style Insert fill:#8BC34A,stroke:#558B2F,stroke-width:2px
+    style Output fill:#9C27B0,stroke:#6A1B9A,stroke-width:2px,color:#fff
+    style Feasibility fill:#FF9800,stroke:#E65100,stroke-width:2px
+    style Loop fill:#00BCD4,stroke:#006064,stroke-width:2px

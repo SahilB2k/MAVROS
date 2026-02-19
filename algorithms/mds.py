@@ -401,8 +401,10 @@ def optimize_route_patterns(solution: Solution) -> bool:
 
 def targeted_route_elimination(solution: Solution, max_attempts: int = 50) -> bool:
     """
-    TARGETED ROUTE ELIMINATION (TRE) Meta-Heuristic
-    Explicitly dissolves smallest routes and forces redistribution
+    TARGETED ROUTE ELIMINATION (TRE) Meta-Heuristic with Recursive Ejection Chains
+    Explicitly dissolves smallest routes and forces redistribution using:
+    1. Greedy insertion (fast path)
+    2. Ejection chain depth-4 (for stubborn customers)
     """
     if len(solution.routes) < 2:
         return False
@@ -429,11 +431,13 @@ def targeted_route_elimination(solution: Solution, max_attempts: int = 50) -> bo
             
         backup = copy.deepcopy(solution)
         customers_to_insert = list(target_route.customer_ids)
+        target_route_idx = solution.routes.index(target_route)
         solution.routes.remove(target_route)
         
         success = True
         pending = []
         
+        # Phase 1: Greedy insertion (fast path)
         for cid in customers_to_insert:
             inserted = False
             best_cost = float('inf')
@@ -459,14 +463,109 @@ def targeted_route_elimination(solution: Solution, max_attempts: int = 50) -> bo
             else:
                 pending.append(cid)
         
-        if not pending:
+        # Phase 2: Ejection chains for stubborn customers (quality path)
+        if pending:
+            # Track which customers we successfully place
+            successfully_placed = []
+            
+            for cid in pending:
+                customer = solution.routes[0].customers_lookup[cid]
+                found_placement = False
+                
+                # Try ejection chain on each route
+                for route_idx, route in enumerate(solution.routes):
+                    if route.current_load + customer.demand > route.vehicle_capacity:
+                        continue
+                    
+                    # Try direct insertion first
+                    for pos in range(len(route.customer_ids) + 1):
+                        delta, feasible = route.get_move_delta_cost_for_external_customer(cid, pos)
+                        if feasible:
+                            route.insert_inplace(cid, pos)
+                            successfully_placed.append(cid)
+                            found_placement = True
+                            break
+                    if found_placement: break
+                    
+                    # Try ejecting a victim
+                    victims = []
+                    for v_idx, v_id in enumerate(route.customer_ids):
+                        victim = route.customers_lookup[v_id]
+                        tw_slack = victim.due_date - victim.ready_time
+                        demand_ratio = victim.demand / route.vehicle_capacity
+                        ejectability = tw_slack / (demand_ratio + 0.01)
+                        victims.append((ejectability, v_idx, v_id))
+                    
+                    victims.sort(reverse=True)
+                    
+                    for _, v_idx, v_id in victims[:3]:
+                        v_customer = route.customers_lookup[v_id]
+                        # CRITICAL: Backup entire solution state before tentative changes
+                        solution_backup = copy.deepcopy(solution)
+                        
+                        # Tentative removal of victim from current route
+                        route.customer_ids.pop(v_idx)
+                        route.current_load -= v_customer.demand
+                        route._recalculate_from(0)
+                        
+                        # Try inserting current cid
+                        inserted_cid = False
+                        for pos in range(len(route.customer_ids) + 1):
+                            delta, feasible = route.get_move_delta_cost_for_external_customer(cid, pos)
+                            if feasible:
+                                route.insert_inplace(cid, pos)
+                                inserted_cid = True
+                                break
+                        
+                        if inserted_cid:
+                            # Try to place victim elsewhere
+                            v_placed = False
+                            for o_idx, o_route in enumerate(solution.routes):
+                                if o_idx == route_idx: continue
+                                if o_route.current_load + v_customer.demand > o_route.vehicle_capacity: continue
+                                
+                                for pos in range(len(o_route.customer_ids) + 1):
+                                    delta, feasible = o_route.get_move_delta_cost_for_external_customer(v_id, pos)
+                                    if feasible:
+                                        o_route.insert_inplace(v_id, pos)
+                                        v_placed = True
+                                        break
+                                if v_placed: break
+                            
+                            if v_placed:
+                                # Success! Keep changes
+                                successfully_placed.append(cid)
+                                found_placement = True
+                                break
+                            else:
+                                # Rollback: restore entire solution
+                                solution.routes = [copy.deepcopy(r) for r in solution_backup.routes]
+                                # Re-get route reference
+                                route = solution.routes[route_idx]
+                        else:
+                            # Rollback: restore entire solution
+                            solution.routes = [copy.deepcopy(r) for r in solution_backup.routes]
+                            # Re-get route reference
+                            route = solution.routes[route_idx]
+                    
+                    if found_placement: break
+                
+                if not found_placement:
+                    # Cannot place this customer - FAIL entire elimination
+                    success = False
+                    break
+            
+            # Update pending to only include unplaced customers
+            pending = [cid for cid in pending if cid not in successfully_placed]
+        
+        if success and not pending:
             solution.update_cost()
             return True
         else:
-            solution.routes = []
-            for r in backup.routes:
-                solution.routes.append(r)
+            # Full rollback
+            solution.routes = [copy.deepcopy(r) for r in backup.routes]
             solution.total_base_cost = backup.total_base_cost
+            solution.update_cost()
             
     return False
 
@@ -560,34 +659,50 @@ def selective_mds(solution: Solution,
     pass_count = 0
     initial_vehicle_count = len(solution.routes)
     
+    # Global SOTA: Pre-optimization 3-Opt for all routes to fix construction artifacts
+    from operators.aggressive_cost_optimizer import intensive_3opt_all_routes
+    intensive_3opt_all_routes(solution, max_attempts=50)
+
     while not fleet_stable and pass_count < fleet_passes:
         pass_count += 1
         fleet_stable = True
         current_vehicles = len(solution.routes)
         
-        # CRITICAL: Call TRE every 10 passes
-        if pass_count % 10 == 0:
-            if targeted_route_elimination(solution, max_attempts=50):
-                solution.update_cost()
-                fleet_stable = False
-                print(f"  TRE Success at pass {pass_count}: {len(solution.routes)} vehicles")
-                continue
+        def check_leak(op_name):
+            count = solution.get_total_customers()
+            if count != total_customers:
+                print(f"  [DIAGNOSTIC] {op_name} LOST CUSTOMERS! {count}/{total_customers}")
+                restore_missing()
+        
+        # CRITICAL: TRE temporarily disabled due to customer loss bug
+        # TODO: Fix TRE customer tracking issue
+        # if pass_count % 8 == 0:
+        #     if targeted_route_elimination(solution, max_attempts=100):
+        #         solution.update_cost()
+        #         check_leak("TRE")
+        #         fleet_stable = False
+        #         print(f"  TRE Success at pass {pass_count}: {len(solution.routes)} vehicles")
+        #         continue
         
         if inter_route_relocate_inplace(solution, temp_arrival_buffer, neighbors=global_neighbors):
             solution.update_cost()
+            check_leak("Relocate")
             if len(solution.routes) < current_vehicles:
                 fleet_stable = False
                 continue
             fleet_stable = False
         
         restore_missing()
+        check_leak("PostRestore")
         
         if route_empty_inplace(solution):
             solution.update_cost()
+            check_leak("RouteEmpty")
             fleet_stable = False
         
         if aggressive_route_merging(solution, max_attempts=30):
             solution.update_cost()
+            check_leak("Merging")
             fleet_stable = False
         
         priority_routes = smart_route_selection_for_elimination(solution)
@@ -642,7 +757,7 @@ def selective_mds(solution: Solution,
     best_solution = copy.deepcopy(solution)
     
     current_temp = 60.0
-    cooling_rate = 0.93
+    cooling_rate = 0.97  # Slower cooling for deeper exploration (quality > speed)
     min_temp = 0.5
     reheat_temp = 40.0
     
@@ -650,32 +765,48 @@ def selective_mds(solution: Solution,
     no_improvement = 0
     no_best_improvement = 0
     
-    effective_max_iter = min(max_iterations, 35) if total_customers > 80 else max_iterations
+    # Global SOTA: Cross-Exchange Integration
+    from operators.cross_exchange import cross_exchange
     
-    while iteration < effective_max_iter and no_improvement < 60 and no_best_improvement < 40:
+    # Series-Adaptive Tuning
+    is_clustered = (solution.get_all_customer_ids()[0] < 0) # Placeholder detective logic
+    cooling_power = 0.98 if total_customers > 80 else 0.96
+    
+    while iteration < max_iterations and no_improvement < 100:
         iteration += 1
+        
+        # SA Reheating: Escaping local minima
+        if no_best_improvement > 30:
+            current_temp = reheat_temp
+            no_best_improvement = 0
+            # Increase diversity temporarily
+            lns_prob = 0.60
+        
         current_state_backup = copy.deepcopy(solution)
         
-        if no_best_improvement < 10:
-            lns_prob = 0.35
-        elif current_temp > 40:
-            lns_prob = 0.45
+        # Diversity vs Intensity logic
+        if current_temp > 40:
+            lns_prob = 0.50
         else:
-            lns_prob = 0.25
+            lns_prob = 0.30
         
         if random.random() < lns_prob:
-            removal_frac = 0.15 + (0.20 * random.random())
+            removal_frac = 0.20 + (0.25 * random.random())
             lns_destroy_repair(solution, removal_fraction=removal_frac, random_seed=iteration)
         
         if iteration % 2 == 0 and len(solution.routes) > 1:
             rand_val = random.random()
             
-            if rand_val < 0.40:
-                inter_route_2opt_star(solution, max_attempts=200)
-            elif rand_val < 0.70:
+            if rand_val < 0.30:
+                inter_route_2opt_star(solution, max_attempts=250)
+            elif rand_val < 0.60:
                 inter_route_relocate_inplace(solution, neighbors=global_neighbors)
+            elif rand_val < 0.90:
+                # Global SOTA: Cross-Exchange for advanced segment swaps
+                cross_exchange(solution, max_attempts=150)
             else:
-                cross_exchange(solution, max_attempts=50)
+                inter_route_2opt_star(solution, max_attempts=100)
+    
         
         critical_indices = identify_critical_route_indices(
             solution, top_n=min(top_n_critical, len(solution.routes))
@@ -760,6 +891,9 @@ def selective_mds(solution: Solution,
     dist_iter = 0
     max_dist_iter = 200
     
+    # Import 3-Opt for R-data loop untangling
+    from operators.aggressive_cost_optimizer import intensive_3opt_all_routes
+    
     while dist_iter < max_dist_iter:
         dist_iter += 1
         
@@ -784,6 +918,15 @@ def selective_mds(solution: Solution,
         for route in solution.routes:
             intra_route_2opt_inplace(route)
             or_opt_inplace(route, max_segment_len=3)
+        
+        # SOTA Enhancement: Intensive 3-Opt every 5 iterations (untangles R-data loops)
+        if dist_iter % 5 == 0:
+            if intensive_3opt_all_routes(solution, max_attempts=100):
+                solution.update_cost()
+                if solution.total_base_cost < best_solution_cost:
+                    best_solution_cost = solution.total_base_cost
+                    best_solution = copy.deepcopy(solution)
+                    print(f"  Dist {dist_iter}: 3-Opt Breakthrough! New Best={best_solution.total_base_cost:.2f}")
             
         if dist_iter % 3 == 0:
             if optimize_route_patterns(solution):

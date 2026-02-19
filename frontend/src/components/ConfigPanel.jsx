@@ -4,6 +4,7 @@ import { Settings, Users, Play, BarChart, TrendingUp, Zap } from 'lucide-react'
 const ConfigPanel = ({ setResults, setLoading, results, activeRoute, setActiveRoute }) => {
     const [instance, setInstance] = useState('data/c102.txt')
     const [customers, setCustomers] = useState(100)
+    const [runComparison, setRunComparison] = useState(true)
 
     const handleSolve = async () => {
         setLoading(true)
@@ -14,7 +15,11 @@ const ConfigPanel = ({ setResults, setLoading, results, activeRoute, setActiveRo
             const response = await fetch('/api/solve', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ instance_file: instance, max_customers: Number(customers) })
+                body: JSON.stringify({ 
+                    instance_file: instance, 
+                    max_customers: Number(customers),
+                    run_comparison: runComparison
+                })
             })
             const data = await response.json()
             if (data.success) {
@@ -76,6 +81,21 @@ const ConfigPanel = ({ setResults, setLoading, results, activeRoute, setActiveRo
                     <div className="flex justify-between text-[10px] text-text-muted font-bold px-1">
                         <span>25</span><span>50</span><span>75</span><span>100</span>
                     </div>
+                </div>
+
+                <div className="flex items-center justify-between p-4 bg-dark-bg/60 border border-border rounded-xl hover:bg-dark-bg/80 transition-all">
+                    <div className="flex flex-col gap-1">
+                        <label className="text-sm font-bold text-text-primary flex items-center gap-2 cursor-pointer">
+                            <TrendingUp size={16} className="text-secondary-light" /> Real-time OR-Tools Comparison
+                        </label>
+                        <span className="text-[10px] text-text-muted">Adds ~30s to solve time</span>
+                    </div>
+                    <input
+                        type="checkbox"
+                        checked={runComparison}
+                        onChange={(e) => setRunComparison(e.target.checked)}
+                        className="w-5 h-5 accent-primary-light cursor-pointer"
+                    />
                 </div>
 
                 <button

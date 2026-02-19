@@ -1,130 +1,98 @@
 """
-Fast Cross-Exchange with Limited Search
+Cross-Exchange Operator: Swaps customer segments between two routes
+Advanced inter-route optimizer for VRPTW
 """
 
-from core.data_structures import Solution
-import copy
+import random
+from typing import List
+from core.data_structures import Solution, Route, distance
 
-def cross_exchange(solution: Solution, max_attempts: int = 100) -> bool:
+def cross_exchange(solution: Solution, max_attempts: int = 150) -> bool:
     """
-    Fast cross-exchange with limited segment lengths
+    Swaps segments of size 1-3 between two randomly selected routes.
+    Returns True if an improvement was found.
     """
     if len(solution.routes) < 2:
         return False
-    
-    best_improvement = 0.0
-    best_move = None
+        
+    improved = False
     attempts = 0
     
-    # Try route pairs
-    for i in range(len(solution.routes)):
-        for j in range(i + 1, len(solution.routes)):
-            route_a = solution.routes[i]
-            route_b = solution.routes[j]
-            
-            if len(route_a.customer_ids) < 1 or len(route_b.customer_ids) < 1:
-                continue
-            
-            old_cost = route_a.total_cost + route_b.total_cost
-            
-            # Only try segments of length 1-2 for speed
-            for seg_len in [1, 2]:
-                # Limit positions to boundaries
-                if len(route_a.customer_ids) >= seg_len:
-                    positions_a = [0, max(0, len(route_a.customer_ids) - seg_len)]
-                else:
-                    positions_a = []
-                
-                if len(route_b.customer_ids) >= seg_len:
-                    positions_b = [0, max(0, len(route_b.customer_ids) - seg_len)]
-                else:
-                    positions_b = []
-                
-                for pos_a in positions_a:
-                    for pos_b in positions_b:
-                        attempts += 1
-                        if attempts > max_attempts:
-                            break
-                        
-                        seg_a = route_a.customer_ids[pos_a:pos_a + seg_len]
-                        seg_b = route_b.customer_ids[pos_b:pos_b + seg_len]
-                        
-                        # Fast capacity check
-                        seg_a_demand = sum(route_a.customers_lookup[cid].demand for cid in seg_a)
-                        seg_b_demand = sum(route_b.customers_lookup[cid].demand for cid in seg_b)
-                        
-                        new_load_a = route_a.current_load - seg_a_demand + seg_b_demand
-                        new_load_b = route_b.current_load - seg_b_demand + seg_a_demand
-                        
-                        if (new_load_a > route_a.vehicle_capacity or
-                            new_load_b > route_b.vehicle_capacity):
-                            continue
-                        
-                        # Save state
-                        orig_ids_a = route_a.customer_ids[:]
-                        orig_ids_b = route_b.customer_ids[:]
-                        orig_load_a = route_a.current_load
-                        orig_load_b = route_b.current_load
-                        
-                        # Apply swap
-                        route_a.customer_ids = (
-                            route_a.customer_ids[:pos_a] + 
-                            seg_b + 
-                            route_a.customer_ids[pos_a + seg_len:]
-                        )
-                        route_b.customer_ids = (
-                            route_b.customer_ids[:pos_b] + 
-                            seg_a + 
-                            route_b.customer_ids[pos_b + seg_len:]
-                        )
-                        route_a.current_load = new_load_a
-                        route_b.current_load = new_load_b
-                        
-                        # Evaluate
-                        new_cost_a = route_a.calculate_cost_inplace()
-                        new_cost_b = route_b.calculate_cost_inplace()
-                        
-                        feasible = route_a.is_feasible() and route_b.is_feasible()
-                        
-                        if feasible:
-                            new_cost = new_cost_a + new_cost_b
-                            improvement = old_cost - new_cost
-                            
-                            if improvement > best_improvement + 1e-6:
-                                best_improvement = improvement
-                                best_move = (i, j, route_a.customer_ids[:], route_b.customer_ids[:],
-                                           new_load_a, new_load_b)
-                        
-                        # Rollback
-                        route_a.customer_ids = orig_ids_a
-                        route_b.customer_ids = orig_ids_b
-                        route_a.current_load = orig_load_a
-                        route_b.current_load = orig_load_b
-                        route_a.calculate_cost_inplace()
-                        route_b.calculate_cost_inplace()
-                    
-                    if attempts > max_attempts:
-                        break
-                
-                if attempts > max_attempts:
-                    break
-            
-            if attempts > max_attempts:
-                break
+    while attempts < max_attempts:
+        attempts += 1
         
-        if attempts > max_attempts:
-            break
-    
-    # Apply best move
-    if best_move is not None:
-        i, j, new_ids_a, new_ids_b, new_load_a, new_load_b = best_move
-        solution.routes[i].customer_ids = new_ids_a
-        solution.routes[j].customer_ids = new_ids_b
-        solution.routes[i].current_load = new_load_a
-        solution.routes[j].current_load = new_load_b
-        solution.routes[i].calculate_cost_inplace()
-        solution.routes[j].calculate_cost_inplace()
-        solution.update_cost()
-        return True
-    
-    return False
+        # Pick two different routes
+        r1_idx = random.randrange(len(solution.routes))
+        r2_idx = random.randrange(len(solution.routes))
+        if r1_idx == r2_idx:
+            continue
+            
+        route1 = solution.routes[r1_idx]
+        route2 = solution.routes[r2_idx]
+        
+        n1 = len(route1.customer_ids)
+        n2 = len(route2.customer_ids)
+        
+        if n1 < 2 or n2 < 2:
+            continue
+            
+        # Select segments
+        # max_seg = 3 to keep it fast but powerful
+        len1 = random.randint(1, min(3, n1 - 1))
+        len2 = random.randint(1, min(3, n2 - 1))
+        
+        start1 = random.randint(0, n1 - len1)
+        start2 = random.randint(0, n2 - len2)
+        
+        seg1 = route1.customer_ids[start1 : start1 + len1]
+        seg2 = route2.customer_ids[start2 : start2 + len2]
+        
+        # Calculate segments demand
+        demand1 = sum(route1.customers_lookup[cid].demand for cid in seg1)
+        demand2 = sum(route2.customers_lookup[cid].demand for cid in seg2)
+        
+        # Capacity check
+        if route1.current_load - demand1 + demand2 > route1.vehicle_capacity:
+            continue
+        if route2.current_load - demand2 + demand1 > route2.vehicle_capacity:
+            continue
+            
+        # Try exchange
+        old_cost1 = route1.total_cost
+        old_cost2 = route2.total_cost
+        
+        # Backup IDs
+        orig_ids1 = list(route1.customer_ids)
+        orig_ids2 = list(route2.customer_ids)
+        
+        # Swap
+        route1.customer_ids[start1 : start1 + len1] = seg2
+        route2.customer_ids[start2 : start2 + len2] = seg1
+        
+        route1.current_load = route1.current_load - demand1 + demand2
+        route2.current_load = route2.current_load - demand2 + demand1
+        
+        route1._recalculate_from(max(0, start1 - 1))
+        route2._recalculate_from(max(0, start2 - 1))
+        
+        if route1.is_feasible() and route2.is_feasible():
+            new_cost1 = route1.calculate_cost_inplace()
+            new_cost2 = route2.calculate_cost_inplace()
+            
+            if (new_cost1 + new_cost2) < (old_cost1 + old_cost2) - 1e-6:
+                solution.update_cost()
+                improved = True
+                # Success! Keep changes
+                continue
+        
+        # Rollback
+        route1.customer_ids = orig_ids1
+        route2.customer_ids = orig_ids2
+        route1.current_load = route1.current_load + demand1 - demand2
+        route2.current_load = route2.current_load + demand2 - demand1
+        route1._recalculate_from(max(0, start1 - 1))
+        route2._recalculate_from(max(0, start2 - 1))
+        route1.calculate_cost_inplace()
+        route2.calculate_cost_inplace()
+        
+    return improved

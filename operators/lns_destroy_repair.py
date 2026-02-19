@@ -5,6 +5,7 @@ Optimized for speed and quality
 """
 
 import random
+import copy
 from typing import List
 from core.data_structures import Solution, Route, Customer, distance
 
@@ -134,6 +135,30 @@ def _worst_removal(solution: Solution,
     return [cid for _, cid in customer_costs[:remove_count]]
 
 
+def _random_removal(solution: Solution, 
+                   removal_fraction: float = 0.25,
+                   fixed_remove_count: int = None,
+                   random_seed: int = 42) -> List[int]:
+    """
+    Diverse removal: randomly select customers to diversify search
+    """
+    random.seed(random_seed)
+    all_customers = []
+    for route in solution.routes:
+        all_customers.extend(route.customer_ids)
+    
+    if not all_customers:
+        return []
+    
+    if fixed_remove_count is not None:
+        remove_count = min(fixed_remove_count, len(all_customers))
+    else:
+        remove_count = max(5, int(len(all_customers) * removal_fraction))
+        remove_count = min(remove_count, len(all_customers))
+        
+    return random.sample(all_customers, remove_count)
+
+
 def lns_destroy_repair(solution: Solution,
                       removal_fraction: float = 0.15,
                       fixed_remove_count: int = None,
@@ -155,16 +180,23 @@ def lns_destroy_repair(solution: Solution,
     current_obj = solution.total_cost
 
     # Removal strategy selection
-    if random.random() < 0.30:
+    rand_strat = random.random()
+    if rand_strat < 0.30:
         to_remove = _worst_removal(solution, removal_fraction, fixed_remove_count, random_seed)
-    else:
+    elif rand_strat < 0.60:
         to_remove = _related_removal(solution, removal_fraction, fixed_remove_count, random_seed)
+    else:
+        to_remove = _random_removal(solution, removal_fraction, fixed_remove_count, random_seed)
     
     if len(to_remove) == 0:
         return False
 
     routes = solution.routes
     
+    # Backup for rollback
+    original_routes = [copy.deepcopy(r) for r in solution.routes]
+    original_base_cost = solution.total_base_cost
+
     # Destroy phase - remove customers from routes
     for cid in to_remove:
         for r in routes:
@@ -180,6 +212,9 @@ def lns_destroy_repair(solution: Solution,
     solution.routes = [r for r in routes if len(r.customer_ids) > 0]
 
     if not solution.routes:
+        # Restore and return
+        solution.routes = original_routes
+        solution.total_base_cost = original_base_cost
         return False
     
     depot = solution.routes[0].depot
@@ -226,7 +261,9 @@ def lns_destroy_repair(solution: Solution,
                         new_route.calculate_cost_inplace()
                     solution.routes.append(new_route)
                 else:
-                    # CRITICAL: No-new-routes constraint violated
+                    # CRITICAL: No-new-routes constraint violated - ROLLBACK
+                    solution.routes = original_routes
+                    solution.total_base_cost = original_base_cost
                     return False
         else:
             # No feasible insertion found in existing routes
@@ -240,7 +277,9 @@ def lns_destroy_repair(solution: Solution,
                     new_route.calculate_cost_inplace()
                 solution.routes.append(new_route)
             else:
-                # CRITICAL: No-new-routes constraint violated
+                # CRITICAL: No-new-routes constraint violated - ROLLBACK
+                solution.routes = original_routes
+                solution.total_base_cost = original_base_cost
                 return False
 
     # Post-repair optimization: Fast 2-opt on modified routes

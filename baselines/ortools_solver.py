@@ -125,6 +125,7 @@ def solve_with_ortools(instance_file: str, max_customers: Optional[int] = None) 
         total_distance = 0
         total_time = 0
         num_vehicles_used = 0
+        routes_data = []
         
         for vehicle_id in range(num_vehicles):
             index = routing.Start(vehicle_id)
@@ -134,7 +135,7 @@ def solve_with_ortools(instance_file: str, max_customers: Optional[int] = None) 
             while not routing.IsEnd(index):
                 node = manager.IndexToNode(index)
                 if node != 0:
-                    route_customers.append(node)
+                    route_customers.append(node - 1)  # Adjust to 0-indexed customer list
                 previous_index = index
                 index = solution.Value(routing.NextVar(index))
                 route_distance += routing.GetArcCostForVehicle(
@@ -144,11 +145,18 @@ def solve_with_ortools(instance_file: str, max_customers: Optional[int] = None) 
             if len(route_customers) > 0:
                 num_vehicles_used += 1
                 total_distance += route_distance
+                routes_data.append({
+                    'route_id': num_vehicles_used,
+                    'customer_indices': route_customers,
+                    'cost': route_distance,
+                    'num_customers': len(route_customers)
+                })
         
         return {
             'cost': total_distance,
             'time': solve_time,
             'num_vehicles': num_vehicles_used,
+            'routes': routes_data,
             'feasible': True
         }
     else:
