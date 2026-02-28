@@ -10,23 +10,36 @@ from pathlib import Path
 
 from core.solomon_loader import load_solomon_instance, load_solomon_subset
 from algorithms.hybrid_solver import solve_vrptw, solve_vrptw_with_stats
+from algorithms.multi_start import multi_start_solve
 from evaluation.performance_metrics import print_solution_stats, compare_solutions
 
 
 def run_experiment(instance_file: str, max_customers: int = None,
                    max_iterations: int = None,
                    candidate_k: int = 5,
-                   alpha_vehicle: float = 1000.0):
+                   alpha_vehicle: float = 1000.0,
+                   n_starts: int = 1):
     """
     Run MIH-MDS solver on Solomon instance.
     PRODUCTION MODE: Memory profiling disabled for speed.
+    
+    Args:
+        instance_file: Path to Solomon instance file
+        max_customers: Limit to N customers (None = all)
+        max_iterations: Max MDS iterations (None = adaptive)
+        candidate_k: MIH candidate parameter
+        alpha_vehicle: Vehicle penalty coefficient
+        n_starts: Number of multi-start runs (1 = single run, 2+ = multi-start)
     """
     print(f"\n{'='*60}")
-    print(f"VRPTW Solver: MIH-MDS Hybrid Algorithm (Optimized)")
+    solver_name = f"MIH-MDS Hybrid Algorithm ({'Multi-Start' if n_starts > 1 else 'Optimized'})"
+    print(f"VRPTW Solver: {solver_name}")
     print(f"{'='*60}")
     print(f"Instance: {instance_file}")
     if max_customers:
         print(f"Customers: {max_customers} (subset)")
+    if n_starts > 1:
+        print(f"Multi-start: {n_starts} runs")
     print(f"{'='*60}\n")
 
     # Load instance
@@ -53,17 +66,32 @@ def run_experiment(instance_file: str, max_customers: int = None,
     }
 
     # Solve
-    print("\nSolving with MIH-MDS hybrid algorithm...")
-    print("Optimizations: O(N²) complexity, smart filtering, adaptive search\n")
-    
-    start_time = time.time()
-    solution, stats = solve_vrptw_with_stats(
-        instance=instance_dict,
-        max_iterations=max_iterations,
-        candidate_k=candidate_k,
-        alpha_vehicle=alpha_vehicle
-    )
-    solve_time = time.time() - start_time
+    if n_starts > 1:
+        print(f"\nSolving with Multi-Start Strategy ({n_starts} runs)...")
+        print("Optimizations: O(N²) complexity, smart filtering, adaptive search\n")
+        
+        start_time = time.time()
+        solution, stats = multi_start_solve(
+            instance=instance_dict,
+            n_starts=n_starts,
+            max_iterations=max_iterations,
+            candidate_k=candidate_k,
+            alpha_vehicle=alpha_vehicle,
+            verbose=True
+        )
+        solve_time = time.time() - start_time
+    else:
+        print("\nSolving with MIH-MDS hybrid algorithm...")
+        print("Optimizations: O(N²) complexity, smart filtering, adaptive search\n")
+        
+        start_time = time.time()
+        solution, stats = solve_vrptw_with_stats(
+            instance=instance_dict,
+            max_iterations=max_iterations,
+            candidate_k=candidate_k,
+            alpha_vehicle=alpha_vehicle
+        )
+        solve_time = time.time() - start_time
 
     # Update stats
     improvement_pct = stats.get('improvement_pct', 0.0)
@@ -174,11 +202,13 @@ def main():
     if len(sys.argv) < 2:
         print("Usage: python main.py <instance_file> [max_customers] [options]")
         print("\nOptions:")
-        print("  --benchmark     Run comprehensive benchmark")
-        print("  --compare       Compare with OR-Tools")
+        print("  --benchmark          Run comprehensive benchmark")
+        print("  --compare            Compare with OR-Tools")
+        print("  --multi-start N      Run N independent starts and select best (2-10 recommended)")
         print("\nExamples:")
         print("  python main.py data/C101.txt 100")
         print("  python main.py data/C101.txt 100 --compare")
+        print("  python main.py data/C101.txt 100 --multi-start 5")
         print("  python main.py data/C101.txt --benchmark")
         sys.exit(1)
     
@@ -186,15 +216,31 @@ def main():
     max_customers = None
     compare_mode = False
     benchmark_mode = False
+    n_starts = 1  # Default: single run
     
     # Parse arguments
-    for i, arg in enumerate(sys.argv[2:], start=2):
+    i = 2
+    while i < len(sys.argv):
+        arg = sys.argv[i]
+        
         if arg.isdigit():
             max_customers = int(arg)
         elif arg == '--compare':
             compare_mode = True
         elif arg == '--benchmark':
             benchmark_mode = True
+        elif arg == '--multi-start':
+            if i + 1 < len(sys.argv) and sys.argv[i + 1].isdigit():
+                n_starts = int(sys.argv[i + 1])
+                if n_starts < 1:
+                    print("Error: --multi-start N requires N >= 1")
+                    sys.exit(1)
+                i += 1  # Skip next arg
+            else:
+                print("Error: --multi-start requires numeric argument")
+                sys.exit(1)
+        
+        i += 1
     
     if not Path(instance_file).exists():
         print(f"Error: Instance file not found: {instance_file}")
@@ -218,7 +264,7 @@ def main():
             compare_with_ortools(instance_file, max_customers)
         
         else:
-            solution, stats = run_experiment(instance_file, max_customers)
+            solution, stats = run_experiment(instance_file, max_customers, n_starts=n_starts)
             
             # Offer comparison
             compare_choice = input("\nCompare with OR-Tools? (y/n): ").strip().lower()
