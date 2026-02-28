@@ -550,6 +550,25 @@ class Route:
         
         return total_slack / len(self.customer_ids)
     
+    def get_time_slack_at_position(self, idx: int) -> float:
+        """
+        Calculate time slack (flexibility) for customer at position idx.
+        Time slack = due_date - arrival_time
+        
+        Returns:
+            float: Time slack in time units. Lower = tighter constraint.
+                   0 means arrived exactly at due date (very tight).
+                   Negative is infeasible (but shouldn't happen in valid routes).
+        """
+        if idx < 0 or idx >= len(self.customer_ids):
+            return 999999.0  # Invalid position = high slack (no restriction)
+        
+        customer = self.customers_lookup[self.customer_ids[idx]]
+        arrival = self.arrival_times[idx]
+        slack = customer.due_date - arrival
+        
+        return max(0.0, slack)  # Return 0 if negative (shouldn't happen)
+    
     def get_centroid(self) -> Tuple[float, float]:
         """Calculate route centroid (average x, y position)"""
         if not self.customer_ids:
