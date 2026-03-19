@@ -47,7 +47,6 @@ def solve_vrptw_with_stats(instance, max_iterations=None, candidate_k=None, alph
     depot = instance.get('depot')
     customers = instance.get('customers')
     vehicle_capacity = instance.get('vehicle_capacity')
-    instance_name = instance.get('name', None)  # Get instance name for adaptive parameters
     customers_lookup = {c.id: c for c in customers}
     n = len(customers)
     

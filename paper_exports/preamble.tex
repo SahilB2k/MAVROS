@@ -1,0 +1,203 @@
+% =========================================================================
+% LATEX PREAMBLE FOR MAVROS PAPER
+% Include this at the beginning of your main document
+% =========================================================================
+
+\documentclass[11pt,a4paper]{article}
+
+% -------------------------------------------------------------------------
+% Required Packages
+% -------------------------------------------------------------------------
+
+% Math and Symbols
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{mathtools}
+
+% Algorithms
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+
+% Graphics and Diagrams
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows,positioning,calc,decorations.pathreplacing}
+\usepackage{graphicx}
+
+% Tables
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+
+% References and Citations
+\usepackage{hyperref}
+\usepackage{cleveref}
+
+% Formatting
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{setspace}
+\onehalfspacing
+
+% Colors
+\usepackage{xcolor}
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
+
+% Code Listings (if needed)
+\usepackage{listings}
+\lstset{
+    backgroundcolor=\color{backcolour},   
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{blue},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,         
+    breaklines=true,                 
+    captionpos=b,                    
+    keepspaces=true,                 
+    numbers=left,                    
+    numbersep=5pt,                  
+    showspaces=false,                
+    showstringspaces=false,
+    showtabs=false,                  
+    tabsize=2
+}
+
+% Other useful packages
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{subcaption}
+
+% -------------------------------------------------------------------------
+% Custom Commands and Theorem Environments
+% -------------------------------------------------------------------------
+
+% Math operators
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}
+
+% Theorem environments
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+% Custom commands for consistency
+\newcommand{\vrptw}{VRPTW}
+\newcommand{\mavros}{\textsc{Mavros}}
+\newcommand{\BigO}[1]{\mathcal{O}\left(#1\right)}
+
+% Algorithm2e customization
+\SetKwComment{Comment}{/* }{ */}
+\SetKwInOut{KwIn}{Input}
+\SetKwInOut{KwOut}{Output}
+\SetKwFor{ForEach}{for each}{do}{end for}
+\SetKwIF{If}{ElseIf}{Else}{if}{then}{else if}{else}{end if}
+\SetKwFor{While}{while}{do}{end while}
+\SetKwFor{For}{for}{do}{end for}
+
+% -------------------------------------------------------------------------
+% Hyperref Configuration
+% -------------------------------------------------------------------------
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue,
+    pdftitle={MAVROS: A Multi-Directional Adaptive Approach for VRPTW},
+    pdfauthor={Your Name},
+    pdfsubject={Vehicle Routing Problem with Time Windows},
+    pdfkeywords={VRPTW, Metaheuristics, Hybrid Algorithm, Route Optimization}
+}
+
+% -------------------------------------------------------------------------
+% Title and Author Information
+% -------------------------------------------------------------------------
+
+\title{\textbf{MAVROS: A Multi-Directional Adaptive Vehicle Routing\\
+Optimization Solver for VRPTW}}
+
+\author{
+    Your Name\textsuperscript{1}, 
+    Co-Author Name\textsuperscript{2}\\
+    \textsuperscript{1}Department, University\\
+    \textsuperscript{2}Department, University\\
+    \texttt{email@domain.com}
+}
+
+\date{\today}
+
+% -------------------------------------------------------------------------
+% Abstract (example structure)
+% -------------------------------------------------------------------------
+
+\makeatletter
+\newcommand{\abstracttext}{
+This paper presents \mavros{} (Multi-directional Adaptive Vehicle Routing Optimization Solver), a three-phase hybrid metaheuristic for solving the Vehicle Routing Problem with Time Windows (\vrptw{}). The algorithm combines modified insertion heuristics with time-aware parallel savings, route consolidation through best-fit decreasing strategies, and multi-directional search encompassing targeted route elimination, simulated annealing, and large neighborhood search. Computational experiments on Solomon's benchmark instances demonstrate that \mavros{} achieves an average optimality gap of 4.53\% while being 50--100$\times$ faster than state-of-the-art exact solvers. The algorithm attains optimal solutions for 27\% of instances and beats best-known solutions in 17.9\% of cases, with particularly strong performance on instances featuring loose time windows (R2 series: 0.83\% gap, RC2 series: 1.58\% gap). The paper provides comprehensive mathematical formulations, algorithmic descriptions, complexity analysis, and empirical evaluation, positioning \mavros{} as a practical, efficient solver for real-world logistics applications where computational speed is critical.
+
+\textbf{Keywords:} Vehicle Routing Problem, Time Windows, Metaheuristics, Hybrid Algorithm, Parallel Savings, Multi-Directional Search, Large Neighborhood Search
+}
+\makeatother
+
+% -------------------------------------------------------------------------
+% Document Structure Recommendation
+% -------------------------------------------------------------------------
+% Your full paper should include:
+%
+% 1. Introduction
+%    - Problem motivation
+%    - Contributions
+%    - Paper organization
+%
+% 2. Literature Review
+%    - VRPTW variants
+%    - Solution methods (exact, heuristic, metaheuristic)
+%    - Related work
+%
+% 3. Methodology (USE methodology_section.tex HERE)
+%    - Problem formulation
+%    - Algorithm overview
+%    - Phase descriptions with pseudocode
+%    - Complexity analysis
+%
+% 4. Experimental Setup
+%    - Benchmark instances
+%    - Implementation details
+%    - Hardware/software environment
+%    - Performance metrics
+%
+% 5. Results and Discussion
+%    - Computational results
+%    - Statistical analysis
+%    - Comparison with literature
+%    - Sensitivity analysis
+%
+% 6. Conclusion and Future Work
+%
+% 7. References
+%
+% =========================================================================
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\abstracttext
+\end{abstract}
+
+% Include your sections here
+% \input{methodology_section.tex}
+% \input{diagrams.tex}
+% ... other sections ...
+
+\end{document}

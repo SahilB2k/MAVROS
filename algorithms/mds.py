@@ -573,16 +573,12 @@ def targeted_route_elimination(solution: Solution, max_attempts: int = 50) -> bo
 def selective_mds(solution: Solution,
                   max_iterations: int = 50,
                   top_n_critical: int = 5,
-                  early_termination: int = 40,
-                  instance_name: Optional[str] = None) -> Solution:
+                  early_termination: int = 40) -> Solution:
     """
     Fast MDS with TRE and adaptive parameters
     Phase 1: Aggressive Fleet Reduction with TRE
     Phase 2: Cost Optimization
     Phase 3: Deep Distance Optimization
-    
-    Args:
-        instance_name: Optional instance name for series-specific tuning (e.g., 'c101', 'r201')
     """
     
     total_customers = solution.get_total_customers()
@@ -616,93 +612,25 @@ def selective_mds(solution: Solution,
     instance_type = detect_instance_type(solution)
     print(f"  Detected instance type: {instance_type}")
     
-    # Detect series from instance name (C1, C2, R1, R2, RC1, RC2)
-    series = None
-    if instance_name:
-        name_lower = instance_name.lower()
-        if name_lower.startswith('c'):
-            series = 'C1' if '1' in name_lower[1:3] else 'C2'
-        elif name_lower.startswith('r') and not name_lower.startswith('rc'):
-            series = 'R1' if '1' in name_lower[1:3] else 'R2'
-        elif name_lower.startswith('rc'):
-            series = 'RC1' if '1' in name_lower[2:4] else 'RC2'
-    
-    # Series-specific adaptive parameters
-    if series == 'C1':
-        # C1: Tight time windows + clustering → Need more careful optimization
-        max_iterations = max(max_iterations, 180)
-        fleet_passes = max(180, total_customers + 50)
-        ejection_max_depth = 5
-        cooling_rate = 0.96  # Slower cooling for exploration
-        print(f"  Series-specific tuning: C1 (tight windows) - Extended search")
-    elif series == 'C2':
-        # C2: Loose windows + clustering → Can be more aggressive
-        max_iterations = max(max_iterations, 120)
-        fleet_passes = max(100, total_customers)
-        ejection_max_depth = 4
-        cooling_rate = 0.97
-        print(f"  Series-specific tuning: C2 (loose windows) - Standard search")
-    elif series == 'R1':
-        # R1: Tight windows + scattered → Balance between quality and speed
-        max_iterations = max(max_iterations, 150)
-        fleet_passes = max(150, total_customers + 30)
-        ejection_max_depth = 4
-        cooling_rate = 0.97
-        print(f"  Series-specific tuning: R1 (scattered+tight) - Balanced search")
-    elif series == 'R2':
-        # R2: Loose windows + scattered → Can converge faster
-        max_iterations = max(max_iterations, 120)
-        fleet_passes = max(120, total_customers)
-        ejection_max_depth = 4
-        cooling_rate = 0.98  # Faster cooling
-        print(f"  Series-specific tuning: R2 (scattered+loose) - Fast search")
-    elif series == 'RC1':
-        # RC1: Tight windows + mixed → Similar to C1
-        max_iterations = max(max_iterations, 170)
-        fleet_passes = max(170, total_customers + 40)
-        ejection_max_depth = 5
-        cooling_rate = 0.96
-        print(f"  Series-specific tuning: RC1 (mixed+tight) - Extended search")
-    elif series == 'RC2':
-        # RC2: Loose windows + mixed → Similar to C2
-        max_iterations = max(max_iterations, 130)
-        fleet_passes = max(130, total_customers + 10)
-        ejection_max_depth = 4
-        cooling_rate = 0.97
-        print(f"  Series-specific tuning: RC2 (mixed+loose) - Standard search")
-    else:
-        # Default if no series detected
-        cooling_rate = 0.97
-        series = 'UNKNOWN'
-    
-    # Adaptive parameters based on problem size (keep existing logic)
+    # Adaptive parameters
     if total_customers > 100:
         top_n_critical = 3
-        if series not in ['C1', 'RC1']:  # Don't override tight window series
-            max_iterations = max(max_iterations, 200)
+        max_iterations = 200
         early_termination = 50
-        if series not in ['C1', 'R1', 'RC1']:  # Don't override tight series
-            fleet_passes = max(150, total_customers)
-        if series not in ['C1', 'RC1']:
-            ejection_max_depth = 4
+        fleet_passes = max(150, total_customers)
+        ejection_max_depth = 4
         partial_ejection_threshold = 15
     elif total_customers < 30:
-        if series not in ['C1', 'RC1']:
-            max_iterations = 50
+        max_iterations = 50
         early_termination = 20
-        if series not in ['C1', 'R1', 'RC1']:
-            fleet_passes = 50
-        if series not in ['C1', 'RC1']:
-            ejection_max_depth = 5
+        fleet_passes = 50
+        ejection_max_depth = 5
         partial_ejection_threshold = 8
     else:
-        if series not in ['C1', 'R1', 'RC1']:
-            fleet_passes = max(120, total_customers)
-        if series not in ['C1', 'RC1']:
-            max_iterations = max(max_iterations, 150)
+        fleet_passes = max(120, total_customers)
+        max_iterations = 150
         early_termination = 40
-        if series not in ['C1', 'RC1']:
-            ejection_max_depth = 4
+        ejection_max_depth = 4
         partial_ejection_threshold = 12
     
     if instance_type == 'C':
@@ -829,7 +757,7 @@ def selective_mds(solution: Solution,
     best_solution = copy.deepcopy(solution)
     
     current_temp = 60.0
-    # cooling_rate set by series-specific tuning above
+    cooling_rate = 0.97  # Slower cooling for deeper exploration (quality > speed)
     min_temp = 0.5
     reheat_temp = 40.0
     

@@ -1,0 +1,553 @@
+% =========================================================================
+% METHODOLOGY SECTION - MAVROS Algorithm
+% Ready for LaTeX compilation
+% Requires packages: algorithm2e, amsmath, amssymb, tikz
+% =========================================================================
+
+\section{Methodology}
+\label{sec:methodology}
+
+This section presents the \textbf{MAVROS} (Multi-directional Adaptive Vehicle Routing Optimization Solver) algorithm, a three-phase hybrid metaheuristic designed for solving the Vehicle Routing Problem with Time Windows (VRPTW). The algorithm combines constructive heuristics, route consolidation, and multi-directional search to efficiently generate high-quality solutions.
+
+% -------------------------------------------------------------------------
+\subsection{Problem Formulation}
+\label{subsec:formulation}
+
+\subsubsection{Mathematical Model}
+
+Let $G = (V, A)$ be a complete directed graph where $V = \{0, 1, \ldots, n\}$ represents the set of nodes, with node $0$ denoting the depot and nodes $\{1, \ldots, n\}$ representing customers. Let $A = \{(i,j) : i,j \in V, i \neq j\}$ be the set of arcs. Each customer $i \in V \setminus \{0\}$ is characterized by:
+
+\begin{itemize}
+    \item $d_i$: demand (non-negative integer)
+    \item $[e_i, l_i]$: time window, where $e_i$ is the earliest service start time and $l_i$ is the latest service start time
+    \item $s_i$: service duration (non-negative)
+    \item $(x_i, y_i)$: geographic coordinates
+\end{itemize}
+
+The depot has time window $[e_0, l_0]$ and zero demand ($d_0 = 0$). Each arc $(i,j) \in A$ has an associated travel time $t_{ij}$, calculated as the Euclidean distance:
+
+\begin{equation}
+t_{ij} = \sqrt{(x_i - x_j)^2 + (y_i - y_j)^2}
+\label{eq:distance}
+\end{equation}
+
+A fleet of $m$ homogeneous vehicles with capacity $Q$ is available at the depot. The VRPTW seeks to determine a set of routes such that:
+
+\begin{enumerate}
+    \item Each customer is visited exactly once by exactly one vehicle
+    \item Each route starts and ends at the depot
+    \item The total demand on each route does not exceed vehicle capacity $Q$
+    \item Time window constraints are satisfied for all customers
+    \item The objective function is minimized
+\end{enumerate}
+
+\subsubsection{Objective Function}
+
+The VRPTW is formulated as a hierarchical bi-objective optimization problem:
+
+\begin{equation}
+\min \left( m, \sum_{k=1}^{m} C_k \right)
+\label{eq:objective}
+\end{equation}
+
+where $m$ is the number of vehicles used and $C_k$ is the total distance traveled by vehicle $k$. The primary objective is to minimize the number of vehicles (fleet size), followed by minimizing total distance as a secondary objective.
+
+\subsubsection{Decision Variables}
+
+Let $x_{ijk}$ be a binary decision variable:
+
+\begin{equation}
+x_{ijk} = \begin{cases}
+1 & \text{if vehicle } k \text{ travels directly from customer } i \text{ to customer } j \\
+0 & \text{otherwise}
+\end{cases}
+\end{equation}
+
+Let $T_{ik}$ represent the service start time for customer $i$ by vehicle $k$.
+
+\subsubsection{Constraints}
+
+The mathematical formulation includes the following constraints:
+
+\textbf{Assignment Constraints:}
+\begin{equation}
+\sum_{k=1}^{m} \sum_{j \in V} x_{ijk} = 1, \quad \forall i \in V \setminus \{0\}
+\label{eq:assignment}
+\end{equation}
+
+\textbf{Flow Conservation:}
+\begin{equation}
+\sum_{i \in V} x_{ijk} = \sum_{j \in V} x_{jik}, \quad \forall k \in \{1, \ldots, m\}, \forall i \in V
+\label{eq:flow}
+\end{equation}
+
+\textbf{Capacity Constraints:}
+\begin{equation}
+\sum_{i \in V \setminus \{0\}} d_i \sum_{j \in V} x_{ijk} \leq Q, \quad \forall k \in \{1, \ldots, m\}
+\label{eq:capacity}
+\end{equation}
+
+\textbf{Time Window Constraints:}
+\begin{equation}
+e_i \leq T_{ik} \leq l_i, \quad \forall i \in V, \forall k \in \{1, \ldots, m\}
+\label{eq:timewindow}
+\end{equation}
+
+\textbf{Time Consistency:}
+\begin{equation}
+T_{ik} + s_i + t_{ij} \leq T_{jk} + M(1 - x_{ijk}), \quad \forall i,j \in V, \forall k \in \{1, \ldots, m\}
+\label{eq:timeconsistency}
+\end{equation}
+
+where $M$ is a sufficiently large constant.
+
+% -------------------------------------------------------------------------
+\subsection{Algorithm Overview}
+\label{subsec:overview}
+
+The MAVROS algorithm employs a three-phase approach, as illustrated in Figure~\ref{fig:system_architecture}:
+
+\begin{enumerate}
+    \item \textbf{Phase 1: Modified Insertion Heuristic (MIH)} - Rapid construction of initial feasible solutions using time-aware parallel savings
+    \item \textbf{Phase 2: Route Consolidation} - Iterative merging of under-utilized routes to reduce fleet size
+    \item \textbf{Phase 3: Multi-Directional Search (MDS)} - Systematic optimization through fleet reduction, cost minimization, and distance optimization
+\end{enumerate}
+
+Each phase is designed to maintain hard feasibility constraints—no intermediate solutions violate capacity or time window restrictions. This design choice trades exploration breadth for computational efficiency and solution reliability.
+
+% -------------------------------------------------------------------------
+\subsection{Phase 1: Modified Insertion Heuristic (MIH)}
+\label{subsec:phase1}
+
+\subsubsection{Time-Aware Parallel Savings}
+
+Phase 1 employs a modified Clarke-Wright savings algorithm enhanced with time window awareness. The savings value $s_{ij}$ for merging customers $i$ and $j$ incorporates both distance savings and temporal compatibility:
+
+\begin{equation}
+s_{ij} = \underbrace{(t_{0i} + t_{0j} - t_{ij})}_{\text{Distance Savings}} - \underbrace{\lambda \cdot p_{ij}}_{\text{Time Penalty}}
+\label{eq:savings}
+\end{equation}
+
+where $\lambda$ is a penalty weight and $p_{ij}$ represents the temporal incompatibility:
+
+\begin{equation}
+p_{ij} = w_{ij} + \text{slack}_{ij} + u_{ij}
+\label{eq:penalty}
+\end{equation}
+
+The penalty components are defined as:
+
+\textbf{Waiting Time Component:}
+\begin{equation}
+w_{ij} = \max(0, e_j - (T_i + s_i + t_{ij}))
+\label{eq:waiting}
+\end{equation}
+
+\textbf{Time Window Tightness (Slack):}
+\begin{equation}
+\text{slack}_{ij} = \frac{1}{l_j - e_j + 1}
+\label{eq:slack}
+\end{equation}
+
+\textbf{Urgency Factor:}
+\begin{equation}
+u_{ij} = \begin{cases}
+\frac{100}{l_j - (T_i + s_i + t_{ij}) + 1} & \text{if } T_i + s_i + t_{ij} < l_j \\
+\infty & \text{otherwise}
+\end{cases}
+\label{eq:urgency}
+\end{equation}
+
+\subsubsection{Construction Procedure}
+
+Algorithm~\ref{alg:mih} presents the complete MIH construction procedure.
+
+\begin{algorithm}[H]
+\caption{Modified Insertion Heuristic (MIH)}
+\label{alg:mih}
+\KwIn{Set of customers $C = \{1, \ldots, n\}$, depot $d_0$, capacity $Q$}
+\KwOut{Initial solution $S$ with routes $\mathcal{R} = \{R_1, \ldots, R_m\}$}
+
+\BlankLine
+\tcp{Step 1: Initialize single-customer routes}
+$\mathcal{R} \gets \{\{d_0, i, d_0\} : i \in C\}$\;
+
+\BlankLine
+\tcp{Step 2: Calculate time-aware savings}
+$\mathcal{S} \gets \emptyset$\;
+\ForEach{$i, j \in C, i \neq j$}{
+    $s_{ij} \gets$ Calculate savings using Eq.~\ref{eq:savings}\;
+    $\mathcal{S} \gets \mathcal{S} \cup \{(i, j, s_{ij})\}$\;
+}
+Sort $\mathcal{S}$ in descending order by $s_{ij}$\;
+
+\BlankLine
+\tcp{Step 3: Greedy merging}
+\ForEach{$(i, j, s_{ij}) \in \mathcal{S}$}{
+    Find routes $R_i$ ending with $i$ and $R_j$ starting with $j$\;
+    \If{$R_i \neq R_j$ and $R_i$ and $R_j$ can be merged}{
+        \If{MergeFeasible($R_i$, $R_j$, $Q$)}{
+            $R_{new} \gets$ Merge $R_i$ and $R_j$\;
+            $\mathcal{R} \gets \mathcal{R} \setminus \{R_i, R_j\} \cup \{R_{new}\}$\;
+        }
+    }
+}
+
+\BlankLine
+\tcp{Step 4: BFD Post-Processing}
+$\mathcal{R} \gets$ BestFitDecreasing($\mathcal{R}$, $C$, $Q$)\;
+
+\BlankLine
+\Return{Solution $S$ with routes $\mathcal{R}$}\;
+\end{algorithm}
+
+\subsubsection{Best-Fit Decreasing Post-Processing}
+
+After parallel savings construction, a Best-Fit Decreasing (BFD) bin-packing procedure attempts to eliminate small routes by relocating their customers to existing routes. For each route $R_i$ with size $|R_i| \leq 12$, customers are sorted by demand (descending) and inserted into the most-loaded route that can accommodate them. A regret-based insertion strategy prioritizes difficult-to-place customers:
+
+\begin{equation}
+\text{regret}_2(c) = \Delta C_2(c) - \Delta C_1(c)
+\label{eq:regret}
+\end{equation}
+
+where $\Delta C_1(c)$ and $\Delta C_2(c)$ are the best and second-best insertion costs for customer $c$.
+
+% -------------------------------------------------------------------------
+\subsection{Phase 2: Route Consolidation}
+\label{subsec:phase2}
+
+Phase 2 performs three iterative consolidation passes to merge under-utilized routes. For each pair of routes $(R_i, R_j)$, the algorithm attempts to:
+
+\begin{enumerate}
+    \item Relocate all customers from the smaller route to the larger route
+    \item Use best-position insertion to minimize cost increase
+    \item Eliminate the empty route if successful
+\end{enumerate}
+
+The consolidation criterion ensures capacity and time window feasibility:
+
+\begin{equation}
+\text{Load}(R_i) + \text{Load}(R_j) \leq Q \quad \land \quad \forall c \in R_j : \exists \text{ feasible position in } R_i
+\label{eq:consolidation}
+\end{equation}
+
+% -------------------------------------------------------------------------
+\subsection{Phase 3: Multi-Directional Search (MDS)}
+\label{subsec:phase3}
+
+Phase 3 consists of three sequential optimization sub-phases, each targeting a specific objective while maintaining constraints.
+
+\subsubsection{Sub-Phase 3.1: Aggressive Fleet Reduction}
+
+The first sub-phase employs Targeted Route Elimination (TRE) to systematically reduce fleet size. The procedure iteratively:
+
+\begin{enumerate}
+    \item Identifies the smallest route $R_{\min}$ (by customer count)
+    \item Attempts to relocate each customer $c \in R_{\min}$ to other routes
+    \item Uses ejection chains with depth $d \in \{1, 2, 3, 4\}$ to create insertion capacity
+    \item Eliminates $R_{\min}$ if all customers are successfully relocated
+\end{enumerate}
+
+\textbf{Ejection Chain Procedure:} For each candidate position, the algorithm may eject up to $d$ existing customers to create capacity, then recursively attempts to reinsert ejected customers elsewhere. The process backtracks if any customer cannot be feasibly reinserted.
+
+Algorithm~\ref{alg:tre} formalizes the TRE procedure.
+
+\begin{algorithm}[H]
+\caption{Targeted Route Elimination (TRE)}
+\label{alg:tre}
+\KwIn{Solution $S$, max ejection depth $d_{\max}$}
+\KwOut{Solution $S'$ with reduced fleet size}
+
+\BlankLine
+$\text{improved} \gets \texttt{true}$\;
+\While{improved}{
+    $\text{improved} \gets \texttt{false}$\;
+    $R_{\min} \gets$ route with minimum $|R|$ in $S$\;
+    $C_{\text{to\_move}} \gets$ customers in $R_{\min}$\;
+    $\text{success} \gets \texttt{true}$\;
+    
+    \BlankLine
+    \ForEach{$c \in C_{\text{to\_move}}$}{
+        $\text{inserted} \gets \texttt{false}$\;
+        \ForEach{route $R \in S, R \neq R_{\min}$}{
+            \For{$d = 0$ \KwTo $d_{\max}$}{
+                \If{TryInsertWithEjection($c$, $R$, $d$)}{
+                    $\text{inserted} \gets \texttt{true}$\;
+                    \textbf{break}\;
+                }
+            }
+            \If{inserted}{
+                \textbf{break}\;
+            }
+        }
+        \If{not inserted}{
+            $\text{success} \gets \texttt{false}$\;
+            Rollback all changes\;
+            \textbf{break}\;
+        }
+    }
+    
+    \BlankLine
+    \If{success}{
+        Remove $R_{\min}$ from $S$\;
+        $\text{improved} \gets \texttt{true}$\;
+    }
+}
+
+\BlankLine
+\Return{$S$}\;
+\end{algorithm}
+
+\subsubsection{Sub-Phase 3.2: Cost Optimization with Simulated Annealing}
+
+With a fixed fleet size, Sub-Phase 3.2 applies simulated annealing to minimize total travel cost. The optimization employs four complementary operators:
+
+\begin{enumerate}
+    \item \textbf{Relocate}: Move customer $c$ from route $R_i$ to route $R_j$ at best position
+    \item \textbf{Swap}: Exchange customers $c_i \in R_i$ and $c_j \in R_j$
+    \item \textbf{2-Opt (intra-route)}: Reverse segment $[i, j]$ within route $R$
+    \item \textbf{2-Opt (inter-route)}: Exchange tails of routes $R_i$ and $R_j$ after positions $p_i$ and $p_j$
+\end{enumerate}
+
+The acceptance probability follows the Metropolis criterion:
+
+\begin{equation}
+P(\text{accept}) = \begin{cases}
+1 & \text{if } \Delta C < 0 \\
+e^{-\Delta C / T} & \text{if } \Delta C \geq 0
+\end{cases}
+\label{eq:metropolis}
+\end{equation}
+
+where $\Delta C$ is the cost change and $T$ is the current temperature. The temperature schedule employs geometric cooling:
+
+\begin{equation}
+T_{k+1} = \alpha \cdot T_k, \quad \alpha = 0.97
+\label{eq:cooling}
+\end{equation}
+
+with dynamic reheating when progress stagnates:
+
+\begin{equation}
+T_{\text{reheat}} = T_{\text{current}} \times 1.15
+\label{eq:reheat}
+\end{equation}
+
+\subsubsection{Sub-Phase 3.3: Deep Distance Optimization}
+
+The final sub-phase performs intensive local search using Large Neighborhood Search (LNS) with destroy-repair operators:
+
+\begin{enumerate}
+    \item \textbf{Destroy}: Remove $\rho \in [0.1, 0.3]$ fraction of customers using:
+    \begin{itemize}
+        \item Random removal
+        \item Worst-cost removal (highest insertion cost)
+        \item Route-based removal (remove entire small routes)
+        \item Proximity-based removal (geographic clustering)
+    \end{itemize}
+    
+    \item \textbf{Repair}: Reinsert removed customers using regret-based insertion with noise:
+    \begin{equation}
+    \text{score}(c, p) = (1 + \epsilon \cdot \text{noise}) \cdot \text{regret}_k(c, p)
+    \label{eq:regret_noise}
+    \end{equation}
+    where $\epsilon = 0.1$ and $\text{noise} \sim \mathcal{U}(0, 1)$.
+\end{enumerate}
+
+Algorithm~\ref{alg:lns} presents the LNS framework.
+
+\begin{algorithm}[H]
+\caption{Large Neighborhood Search (LNS)}
+\label{alg:lns}
+\KwIn{Solution $S$, removal fraction $\rho$, iterations $I$}
+\KwOut{Improved solution $S^*$}
+
+\BlankLine
+$S^* \gets S$\;
+\For{$i = 1$ \KwTo $I$}{
+    \tcp{Destroy Phase}
+    $D \gets$ SelectDestroyOperator()\;
+    $C_{\text{removed}} \gets D(S, \rho)$\;
+    $S' \gets S$ with customers $C_{\text{removed}}$ removed\;
+    
+    \BlankLine
+    \tcp{Repair Phase}
+    Sort $C_{\text{removed}}$ by regret (descending)\;
+    \ForEach{$c \in C_{\text{removed}}$}{
+        $(R^*, p^*) \gets \arg\min_{R, p} \text{score}(c, p)$ using Eq.~\ref{eq:regret_noise}\;
+        Insert $c$ into $R^*$ at position $p^*$\;
+    }
+    
+    \BlankLine
+    \tcp{Acceptance}
+    \If{Cost($S'$) < Cost($S^*$)}{
+        $S^* \gets S'$\;
+    }
+    
+    \BlankLine
+    \tcp{Diversification}
+    \If{$i \bmod 50 = 0$}{
+        Apply perturbation to $S$\;
+    }
+}
+
+\BlankLine
+\Return{$S^*$}\;
+\end{algorithm}
+
+% -------------------------------------------------------------------------
+\subsection{Computational Complexity Analysis}
+\label{subsec:complexity}
+
+\subsubsection{Phase 1 Complexity}
+
+The MIH construction has the following complexity:
+\begin{itemize}
+    \item Savings calculation: $O(n^2)$ for all customer pairs
+    \item Sorting savings: $O(n^2 \log n)$
+    \item Greedy merging: $O(n^2)$ feasibility checks, each $O(n)$ for time window verification
+    \item BFD post-processing: $O(n^2 m)$ worst-case, where $m$ is the number of routes
+\end{itemize}
+
+\textbf{Overall Phase 1 Complexity:} $O(n^2 \log n + n^2 m)$, dominated by sorting and post-processing.
+
+\subsubsection{Phase 2 Complexity}
+
+Route consolidation performs three passes, each:
+\begin{itemize}
+    \item $O(m^2)$ route pair evaluations
+    \item $O(n)$ customer relocations per pair
+    \item $O(n)$ feasibility checks per relocation
+\end{itemize}
+
+\textbf{Overall Phase 2 Complexity:} $O(m^2 n^2)$, practically much faster due to early termination.
+
+\subsubsection{Phase 3 Complexity}
+
+\textbf{Sub-Phase 3.1 (TRE):}
+\begin{itemize}
+    \item $O(m)$ route elimination attempts
+    \item $O(n \cdot m \cdot d_{\max} \cdot n)$ per attempt with ejection chains
+\end{itemize}
+
+\textbf{Sub-Phase 3.2 (SA):}
+\begin{itemize}
+    \item $O(I_{\max} \cdot n^2)$ where $I_{\max} = 150$ iterations
+    \item Relocate/swap: $O(n^2)$ per iteration
+    \item 2-Opt: $O(n^2)$ per iteration
+\end{itemize}
+
+\textbf{Sub-Phase 3.3 (LNS):}
+\begin{itemize}
+    \item $O(I_{\text{LNS}} \cdot \rho n \cdot (m + \rho n))$
+    \item Destroy: $O(\rho n)$
+    \item Repair: $O(\rho n \cdot m \cdot n)$ for regret calculation
+\end{itemize}
+
+\textbf{Overall Phase 3 Complexity:} $O(m \cdot d_{\max} \cdot n^2 + I_{\max} \cdot n^2 + I_{\text{LNS}} \cdot \rho n^2 m)$
+
+\subsubsection{Total Algorithm Complexity}
+
+\begin{equation}
+T_{\text{MAVROS}} = O(n^2 \log n + n^2 m + m^2 n^2 + I_{\max} \cdot n^2)
+\label{eq:total_complexity}
+\end{equation}
+
+For typical instances with $m = O(\sqrt{n})$ and $I_{\max}$ constant, the complexity simplifies to $O(n^{2.5} \log n + n^2)$, which is polynomial and significantly more efficient than exact methods ($O(2^n)$ or $O(n!)$).
+
+% -------------------------------------------------------------------------
+\subsection{Implementation Details}
+\label{subsec:implementation}
+
+\subsubsection{Data Structures}
+
+The algorithm employs memory-efficient data structures to enable $O(n)$ space complexity:
+
+\begin{itemize}
+    \item \textbf{Route Representation}: Ordered list of customer IDs with auxiliary arrays for arrival times and departure times
+    \item \textbf{Distance Calculation}: On-the-fly Euclidean distance computation (no precomputed distance matrix)
+    \item \textbf{Incremental Evaluation}: Delta-cost calculation for move operators without full solution re-evaluation
+    \item \textbf{Feasibility Caching}: Route-level feasibility flags updated incrementally
+\end{itemize}
+
+\subsubsection{Incremental Time Window Propagation}
+
+When modifying a route at position $p$, only positions $\{p, p+1, \ldots, n\}$ require time window recalculation:
+
+\begin{equation}
+T_i^{\text{new}} = \max(e_i, T_{i-1}^{\text{new}} + s_{i-1} + t_{i-1,i})
+\label{eq:incremental_tw}
+\end{equation}
+
+This optimization reduces insertion cost evaluation from $O(n)$ to $O(n-p) = O(n)$ worst-case but $O(1)$ average.
+
+\subsubsection{Multi-Start Strategy}
+
+To enhance solution diversity, the algorithm employs a multi-start approach with seed perturbation:
+
+\begin{enumerate}
+    \item Execute $n_{\text{starts}} = 5$ independent runs with different random seeds
+    \item Vary initial temperature $T_0 \in [35, 45]$ randomly
+    \item Apply small perturbations ($\pm 5\%$) to penalty weights in savings calculation
+    \item Select the best solution across all starts
+\end{enumerate}
+
+The multi-start improvement rate is measured as:
+
+\begin{equation}
+\Delta_{\text{multi}} = \frac{C_{\text{avg}} - C_{\text{best}}}{C_{\text{avg}}} \times 100\%
+\label{eq:multi_improvement}
+\end{equation}
+
+\subsubsection{Early Stopping Criterion}
+
+To prevent unnecessary computation, the algorithm terminates when:
+
+\begin{equation}
+\frac{|C_{i} - C_{i-k}|}{C_{i-k}} < \epsilon \quad \forall i \in [i-k, i], \quad \epsilon = 10^{-6}, \quad k = 20
+\label{eq:early_stop}
+\end{equation}
+
+This criterion detects convergence (plateau) when cost changes less than $\epsilon$ over $k$ consecutive iterations.
+
+% -------------------------------------------------------------------------
+\subsection{Algorithm Configuration}
+\label{subsec:configuration}
+
+Table~\ref{tab:parameters} summarizes the key algorithmic parameters determined through preliminary tuning experiments.
+
+\begin{table}[ht]
+\centering
+\caption{MAVROS Algorithm Parameters}
+\label{tab:parameters}
+\begin{tabular}{llr}
+\hline
+\textbf{Phase} & \textbf{Parameter} & \textbf{Value} \\
+\hline
+MIH & Penalty weight $\lambda$ & 1.0 \\
+    & BFD threshold (route size) & $\leq 12$ \\
+\hline
+Consolidation & Number of passes & 3 \\
+\hline
+TRE & Fleet reduction passes & 120 \\
+    & Max ejection depth $d_{\max}$ & 4 \\
+\hline
+SA & Max iterations $I_{\max}$ & 150 \\
+   & Initial temperature $T_0$ & 40.0 \\
+   & Cooling rate $\alpha$ & 0.97 \\
+   & Reheat factor & 1.15 \\
+\hline
+LNS & Distance passes & 150 \\
+    & Removal fraction $\rho$ & [0.1, 0.3] \\
+    & Regret noise $\epsilon$ & 0.1 \\
+\hline
+Multi-Start & Number of starts & 5 \\
+            & Temperature variation & $\pm 12.5\%$ \\
+            & Early stop threshold & $10^{-6}$ \\
+\hline
+\end{tabular}
+\end{table}
+
+% -------------------------------------------------------------------------
+% End of Methodology Section
+% =========================================================================
