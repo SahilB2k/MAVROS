@@ -3,8 +3,6 @@ import Header from './components/Header'
 import ConfigPanel from './components/ConfigPanel'
 import VisualizationPanel from './components/VisualizationPanel'
 import ComparisonView from './components/ComparisonView'
-import PaperDashboard from './components/PaperDashboard'
-import RouteComparisonDashboard from './components/RouteComparisonDashboard'
 
 function App() {
     const [view, setView] = useState('dashboard')
@@ -43,10 +41,6 @@ function App() {
                             />
                         </div>
                     </div>
-                ) : view === 'paper' ? (
-                    <PaperDashboard />
-                ) : view === 'route-comparison' ? (
-                    <RouteComparisonDashboard />
                 ) : (
                     <ComparisonView results={results} />
                 )}

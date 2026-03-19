@@ -1,7 +1,7 @@
 """
 Relocate Operator - In-place customer relocation
 Memory: O(1) - array splice operation
-Time slack infrastructure available but NOT used (maintains baseline performance)
+Now uses candidate list for best-position selection
 """
 
 from typing import Optional, List
@@ -10,10 +10,6 @@ from operators.candidate_pruning import build_candidate_list_for_customer, get_c
 
 
 def relocate_operator_inplace(route, temp_buffer, max_relocations=50):
-    """
-    Original relocate operator (baseline behavior).
-    Time slack calculation available in route but not used here.
-    """
     improved = False
     n = len(route.customer_ids)
     

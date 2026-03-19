@@ -1,0 +1,6 @@
+,gap_pct,gap_pct,gap_pct,gap_pct,gap_pct,total_time,total_time,vehicles
+,mean,median,std,min,max,mean,median,mean
+category,,,,,,,,
+c,7.91,7.09,7.61,-0.0,19.4,332.18,307.28,6.94
+r,2.85,3.16,4.9,-6.04,13.98,405.62,355.02,8.78
+rc,3.37,4.61,5.12,-8.22,11.39,496.1,294.53,8.75

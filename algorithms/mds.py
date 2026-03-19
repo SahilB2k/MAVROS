@@ -11,7 +11,7 @@ Key Improvements:
 import copy
 import math
 import random
-from typing import List, Set, Optional
+from typing import List, Set
 from core.data_structures import Solution, Route, distance
 from evaluation.route_analyzer import identify_critical_route_indices
 from operators.inter_route_relocate import inter_route_relocate_inplace

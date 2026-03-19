@@ -1,37 +1,26 @@
-# Virtual environments
 myenv/
-myvenv/
-venv/
-env/
-.venv/
-
-# Python cache
+data/
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
-*.py[cod]
-*$py.class
-
-# Test and benchmark results
-
-test_results/
-*.csv
-output/
-
-# Documentation drafts
-*.docx
-*.doc
-
-# Node modules
+*.pyw
+*.pyz
+*.pywz
+*.pyzw
+*.pyzwz
+*.pyzwzw
+*.pyzwzwz   
+*.pyzwzwzw
+*.pyzwzwzwz
+*.pyzwzwzwzw
+*.pyzwzwzwzwz
+*.pyzwzwzwzwzw
+*.pyzwzwzwzwzwz
+*.pyzwzwzwzwzwzw
+*.pyzwzwzwzwzwzwz
+*.pyzwzwzwzwzwzwzw
+*.pyzwzwzwzwzwzwzwz
+*.pyzwzwzwzwzwzwzwzw
+myvenv/
 node_modules/
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
