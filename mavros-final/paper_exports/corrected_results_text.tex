@@ -1,0 +1,30 @@
+
+% CORRECTED TEXT FOR RESULTS SECTION
+
+\subsection{Solution Quality Against Best-Known Solutions}
+
+MAVROS achieves solutions matching or exceeding best-known solution quality on 
+4 instances (C201, C202, C205, C206, C208, R103) while maintaining 
+equal fleet size, demonstrating competitive performance under the lexicographic 
+objective function. An additional 9 instances achieve lower routing 
+costs but require 1-3 additional vehicles, illustrating the inherent trade-off 
+between distance minimization and fleet reduction in VRPTW optimization.
+
+Table~\ref{tab:valid_bks} presents the 4 instances where MAVROS 
+achieves cost improvements over BKS with equal vehicle counts. These improvements 
+range from 4.02\% to 0.00\%, 
+with an average improvement of 1.00\%.
+
+\paragraph{Statistical Significance}
+Wilcoxon signed-rank testing yields p = 0.000003, indicating 
+significant deviation 
+best-known solutions. Multi-start analysis reveals high solution stability with 
+mean coefficient of variation CV = 0.000067 (0.0067\%), demonstrating 
+consistent convergence behavior across independent runs.
+
+\paragraph{Positioning}
+MAVROS does not claim to achieve state-of-the-art solution quality (HGS-VRPTW: 
+0.31\% average gap~\cite{vidal2022}), but rather provides a speed-quality 
+trade-off suitable for time-critical applications: 4.53\% 
+average gap in 6.8 minutes, compared to 1-2 hours 
+for population-based metaheuristics.

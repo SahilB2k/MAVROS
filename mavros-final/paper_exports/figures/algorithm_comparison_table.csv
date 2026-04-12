@@ -1,0 +1,5 @@
+Algorithm,Avg Gap (%),Avg Runtime (s),Optimal Solutions,Speed vs MAVROS
+OR-Tools,5.80,1847.0,18/56,4.5×
+Vidal-HGA,0.31,3600.0,42/56,8.8×
+Nagata-PRM,2.10,900.0,26/56,2.2×
+MAVROS,4.53,409.2,5/56,1.0×

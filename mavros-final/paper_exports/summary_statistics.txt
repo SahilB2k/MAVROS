@@ -1,0 +1,15 @@
+MAVROS Multi-Start Benchmark Summary
+==================================================
+
+Instances tested: 56
+Average gap: 4.53%
+Median gap: 4.33%
+Std deviation: 6.22%
+Min gap: -8.22%
+Max gap: 19.40%
+
+Solution quality distribution:
+  Optimal (≤0.01%%): 15 (26.8%)
+  Near-optimal (≤1%%): 4 (7.1%)
+  Good (≤3%%): 6 (10.7%)
+  Acceptable (≤5%%): 8 (14.3%)
